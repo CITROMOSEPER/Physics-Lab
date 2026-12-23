@@ -16,7 +16,7 @@ plain scripts, so it opens straight from disk and can be served as it is.
   - *Joints*: fixed pivot, pin, rail, roller support, clamp, weld, torsion spring.
   - *Drives*: motor (steady speed, swinging, steady torque), actuator, belt.
   - *Springs and forces*: spring (with damping, a shock absorber), damper, rope, force, spread load, moment.
-  - *Materials*: water, oil, honey, sand, gravel, jelly, and a tap that pours them.
+  - *Materials*: water, oil, honey, sand, gravel, jelly, and a tap that pours them, opened and closed by its handle.
   - *Surroundings*: ground, pen (draws the path of a spot), text.
 - **Water, sand and jelly** as thousands of particles that push the solid parts and are pushed by them, drawn at the start or poured in by hand while it runs: things float at about
   the right depth, water turns a wheel, sand heaps up. (Good to a few per cent, not exact as the joints are.)

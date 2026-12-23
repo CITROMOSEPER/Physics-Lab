@@ -3,7 +3,7 @@
 //
 // Built for touch first, and just as good with a mouse, a pen and a keyboard (gestures from Whiteboard):
 //   one finger      on a part: move it, or, while it runs, pull on it · on an end or a joint: move that
-//   tap             select · tap empty board: deselect
+//   tap             select, open or close a tap by its handle · tap empty board: deselect
 //   double tap      on a part: edit its values · on empty board: paste there
 //   press and hold  on a part: its menu · on empty board: the board's menu
 //   two fingers     pinch to zoom and pan · a quick two-finger tap undoes, three fingers redo
@@ -819,7 +819,7 @@ class Editor {
       }
       case 'pull':
         this.app.letGo();
-        if (tapped) { const [wx, wy] = this.toWorld(d.sx, d.sy); this.doubleTap(d, wx, wy, d.target); }
+        if (tapped) { const [wx, wy] = this.toWorld(d.sx, d.sy); if (d.target.type === 'tap') this.app.turnTap(d.target); else this.doubleTap(d, wx, wy, d.target); }
         return;
       case 'resize': case 'grip':
         if (d.moved) { this.app.commit(); this.app.refreshInspector(true); }
@@ -834,6 +834,7 @@ class Editor {
         if (tapped) {
           const [wx, wy] = this.toWorld(d.sx, d.sy), c = d.kind === 'joint' ? this.hitComp(wx, wy, d.touch) || d.target : d.target;
           if (d.kind === 'joint' && !this.sel.has(c.id)) { this.sel = this.app.withGroups(new Set([c.id])); this.app.selectionChanged(); }
+          if (TYPES[c.type].handle?.(c, wx, wy, (d.touch ? 12 : 3) / this.scale)) { this.app.turnTap(c); return; }
           this.doubleTap(d, wx, wy, c);
         }
         return;

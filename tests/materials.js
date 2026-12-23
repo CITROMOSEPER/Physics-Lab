@@ -23,3 +23,7 @@ for (const [name, at, rho, up] of [['a light block on the floor', 0, 5, true], [
 { // a U drawn by hand, cut into convex pieces: the same area, all convex
   const P = [[0, 0], [4, 0], [4, 3], [3, 3], [3, 1], [1, 1], [1, 3], [0, 3]], L = pieces(P); near('pieces of a U add up', L.reduce((s, q) => s + polyArea(q.p).a, 0), 8, 1e-9);
 }
+{ // a tap pours only while it is open
+  const w = tank([], []); w.grains = new Grains(w, 0.03, [], [{ mat: 'water', x: 0, y: 1, ux: 1, uy: 0, speed: 1, width: 0.1, shut: true }], [-3, -2, 3, 6]); const g = run(w, 0.5), n0 = g.n; g.taps[0].shut = false; run(w, 1); const n1 = g.n; g.taps[0].shut = true; run(w, 1.5);
+  console.log((n0 === 0 && n1 > 30 && g.n === n1 ? 'ok   ' : 'BAD  ') + `a tap: shut ${n0}, open ${n1}, shut again ${g.n}`);
+}

@@ -391,11 +391,15 @@ for (const [mat, name, desc] of [
   draw(g, c, P) { const q = cleanOutline(P), col = MATTER[mat].color; outline(g, q, g.sel ? g.fg : g.print ? g.fg : mix(g.fg, col, 0.7), g.print ? null : mix(g.bg, col, MATTER[mat].liquid ? 0.55 : 0.35)); if (!MATTER[mat].liquid) speckle(g, q, g.print ? g.fg : mix(g.fg, col, 0.75)); },
   builds: true, label: (c) => fmtQ(Math.abs(polyArea(cleanOutline(pointsOf(c))).a) * M * M * MATTER[mat].rho, 'kg'),
 });
+const tapHalf = (c) => Math.max(0.3, c.props.wide / M / 2 + 0.12);      // (half as thick as its pipe is drawn)
 def({
-  type: 'tap', name: 'Tap', cat: 'Materials', prefix: 'Q', desc: 'Pours water, sand or another material the way it points', small: true, turns: true,
-  props: [{ key: 'mat', label: 'Material', type: 'select', options: ['water', 'oil', 'honey', 'sand', 'gravel'], names: MATTER_NAMES, def: 'water' }, { key: 'v', label: 'Speed', unit: 'm/s', def: 1, min: 0.05, max: 10 }, { key: 'wide', label: 'Width', unit: 'm', def: 0.1, min: 0.02, max: 1 }],
-  box: (c) => boxAround([[-1.4, -0.9], [0.9, -0.9], [0.9, 0.9], [-1.4, 0.9]].map(([x, y]) => spot(c, x, y))), hit(c, P, x, y, t) { const [a, b] = unspot(c, x, y); return a > -1.4 - t && a < 0.9 + t && Math.abs(b) < 0.8 + t; },
-  draw(g, c, P) { const ctx = g.ctx, w = Math.max(0.3, c.props.wide / M / 2 + 0.12), col = MATTER[c.props.mat].color; ctx.save(); ctx.translate(...P[0]); ctx.rotate(((c.rot || 0) * Math.PI) / 180); g.poly([[-1.2, -w], [0.2, -w], [0.2, w], [-1.2, w]], g.fg, true, g.print ? g.bg : mix(g.bg, col, 0.45)); g.line(-0.5, -w, -0.5, -w - 0.35, g.fg); g.line(-0.85, -w - 0.35, -0.15, -w - 0.35, g.fg, 1.6); arrow(g, [0.3, 0], [0.95, 0], g.fg, 1); ctx.restore(); },
+  type: 'tap', name: 'Tap', cat: 'Materials', prefix: 'Q', desc: 'Pours water, sand or another material the way it points. Click its handle to open or close it', small: true, turns: true,
+  props: [{ key: 'open', label: 'Pouring', type: 'bool', def: true }, { key: 'mat', label: 'Material', type: 'select', options: ['water', 'oil', 'honey', 'sand', 'gravel'], names: MATTER_NAMES, def: 'water' }, { key: 'v', label: 'Speed', unit: 'm/s', def: 1, min: 0.05, max: 10 }, { key: 'wide', label: 'Width', unit: 'm', def: 0.1, min: 0.02, max: 1 }],
+  box: (c) => boxAround([[-1.4, -0.9], [0.9, -0.9], [0.9, 0.9], [-1.4, 0.9]].map(([x, y]) => spot(c, x, y))), hit(c, P, x, y, t) { const [a, b] = unspot(c, x, y); return a > -1.4 - t && a < 0.9 + t && b < Math.max(0.8, tapHalf(c)) + t && b > -Math.max(0.8, tapHalf(c) + 0.75) - t; },
+  /** Its handle: a click on it opens or closes it. */
+  handle(c, x, y, t) { const [a, b] = unspot(c, x, y), w = tapHalf(c); return a > -1.05 - t && a < 0.05 + t && b < -w && b > -w - 0.8 - t; },
+  // (the handle along the pipe: open; across it: closed)
+  draw(g, c, P) { const ctx = g.ctx, w = tapHalf(c), open = c.props.open, col = MATTER[c.props.mat].color; ctx.save(); ctx.translate(...P[0]); ctx.rotate(((c.rot || 0) * Math.PI) / 180); g.poly([[-1.2, -w], [0.2, -w], [0.2, w], [-1.2, w]], g.fg, true, g.print ? g.bg : mix(g.bg, col, 0.45)); g.line(-0.5, -w, -0.5, -w - 0.35, g.fg); if (open) { g.line(-0.85, -w - 0.35, -0.15, -w - 0.35, g.fg, 1.6); arrow(g, [0.3, 0], [0.95, 0], g.fg, 1); } else { g.line(-0.5, -w - 0.1, -0.5, -w - 0.75, g.fg, 1.6); g.line(0.2, -w, 0.2, w, g.fg, 2.4); } ctx.restore(); },
   label: (c) => MATTER_NAMES[c.props.mat],
 });
 

@@ -225,7 +225,7 @@ function buildWorld(scene) {
     const F = fills.map((c) => ({ mat: c.type, poly: cleanOutline(pointsOf(c)).map(([x, y]) => toWorldXY(x, y)) })), area = F.reduce((q, f) => q + Math.abs(polyArea(f.poly).a), 0);
     // As fine as asked for, unless that would be more than can be worked out in time.
     const fine = Math.max(s.grain || 0.03, Math.sqrt(area / ((Grains.MOST * Math.sqrt(3)) / 2)));
-    w.grains = new Grains(w, fine, F, taps.map((c) => { const [x, y] = toWorldXY(...spot(c, 0.35, 0)), a = ((c.rot || 0) * Math.PI) / 180; return { mat: c.props.mat, x, y, ux: Math.cos(a), uy: -Math.sin(a), speed: c.props.v, width: c.props.wide }; }), w.room);
+    w.grains = new Grains(w, fine, F, taps.map((c) => { const [x, y] = toWorldXY(...spot(c, 0.35, 0)), a = ((c.rot || 0) * Math.PI) / 180; return { mat: c.props.mat, x, y, ux: Math.cos(a), uy: -Math.sin(a), speed: c.props.v, width: c.props.wide, shut: !c.props.open }; }), w.room);
   }
   if (w.tooStiff) errors.push({ msg: 'A spring or damper is too stiff for the time step: the motion may be wrong. Make the step smaller', places: [] });
   return { world: w, els, joints, meets, errors, comps };

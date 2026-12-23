@@ -1631,6 +1631,8 @@ class App {
     });
   }
 
+  /** Opens or closes a tap: by its handle, or anywhere on it while it runs. */
+  turnTap(c) { if (Live.heldByOther(c.id)) return; c.props.open = !c.props.open; this.commit(); this.refreshInspector(true); }
   /** Start putting down parts of a type. sticky: one at every tap or click until cancelled. */
   startPlacing(type, sticky) {
     if (!TYPES[type]) return;

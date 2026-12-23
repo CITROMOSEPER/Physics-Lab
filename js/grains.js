@@ -22,7 +22,7 @@ const MATTERS = Object.keys(MATTER);
 const LISTS = ['x', 'y', 'px', 'py', 'vx', 'vy', 'im', 'dx', 'dy', 'rho', 'gx', 'gy', 'den', 'lam', 'wall'];
 
 class Grains {
-  /** s: how far apart they are (m). fills: [{ mat, poly }] in metres. taps: [{ mat, x, y, ux, uy, speed, width }]. */
+  /** s: how far apart they are (m). fills: [{ mat, poly }] in metres. taps: [{ mat, x, y, ux, uy, speed, width, shut }]. */
   constructor(world, s, fills, taps, bounds) {
     this.world = world; this.s = s; this.H = 2.1 * s; this.taps = taps; this.bounds = bounds;
     this.each = s * s * Math.sqrt(3) / 2;                       // the area one stands for
@@ -148,6 +148,7 @@ class Grains {
   }
   pour(h) {
     for (const t of this.taps) {
+      if (t.shut) { t.owed = 0; continue; }
       t.owed = (t.owed || 0) + h * t.speed;
       while (t.owed >= this.s * 0.9) {
         t.owed -= this.s * 0.9;
