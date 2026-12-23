@@ -114,6 +114,7 @@ class World {
     this.t = w.t;
     const was = new Map([...w.joints, ...w.limits].filter((j) => j.id).map((j) => [j.id, j]));
     for (const a of [...this.joints, ...this.limits]) { const b = a.id && was.get(a.id); if (b?.kind === 'gear' && a.kind === 'gear') a.phi = b.phi; if (b && a.carry) a.carry(b, w.t); }
+    if (w.grains) { this.grains = w.grains.move(this, this.grains); this.owed = w.owed; }
     this.pull(); this.contacts = this.findContacts();
     return this;
   }
@@ -271,6 +272,7 @@ class World {
     const { f, n, im, fc, air } = this;
     for (const b of this.dyn) { const k = 3 * b.i; f[k] = b.m * (this.gx - air * b.vx) + fc[k]; f[k + 1] = b.m * (this.gy - air * b.vy) + fc[k + 1]; f[k + 2] = -air * b.I * b.w + fc[k + 2]; }
     for (const e of this.forces) e.add(this, t);
+    if (this.grains) { const F = this.grains.F; for (let i = 0; i < n; i++) f[i] += F[i]; }
     if (this.hand) this.pullHand();
     const a = this.acc;
     for (let i = 0; i < n; i++) a[i] = f[i] * im[i];
@@ -306,6 +308,8 @@ class World {
     if (this.error) return false;
     const h = this.dt / this.sub;
     for (let i = 0; i < this.sub; i++) if (!this.small(h)) return false;
+    // Water, sand and the like (js/grains.js) go in longer steps of their own.
+    if (this.grains) { this.owed = (this.owed || 0) + this.dt; if (this.owed > 0.005 - 1e-9) { const n = Math.ceil(this.owed / 0.006 - 1e-9); for (let i = 0; i < n; i++) this.grains.step(this.owed / n); this.owed = 0; } }
     return true;
   }
   small(h) {
@@ -484,14 +488,23 @@ class World {
   findContacts() { return []; }
 
   /** Bodies touching (or about to): one or two points for each pair. */
+  pieces(b) {
+    if (b.stamp === this.stamp) return b.placed;
+    b.stamp = this.stamp;
+    return (b.placed = b.shapes.map((s) => { const p = placed(s, b), g = s.r + PH.MARGIN; p.x0 = p.y0 = Infinity; p.x1 = p.y1 = -Infinity; for (const [x, y] of p.p) { p.x0 = Math.min(p.x0, x - g); p.x1 = Math.max(p.x1, x + g); p.y0 = Math.min(p.y0, y - g); p.y1 = Math.max(p.y1, y + g); } return p; }));
+  }
   findPairs() {
     const out = [];
+    this.stamp = {};
     for (const p of this.pairs) {
       const [A, B] = p, dx = B.x - A.x, dy = B.y - A.y, R = A.r + B.r + PH.MARGIN;
       if (dx * dx + dy * dy > R * R) continue;
       const mu = Math.sqrt(A.mu * B.mu), e = Math.max(A.e, B.e);
+      const PA = this.pieces(A), PB = this.pieces(B);
       A.shapes.forEach((sa, i) => B.shapes.forEach((sb, j) => {
-        const m = collide(placed(sa, A), placed(sb, B));
+        const a = PA[i], b = PB[j];
+        if (a.x0 > b.x1 || b.x0 > a.x1 || a.y0 > b.y1 || b.y0 > a.y1) return;
+        const m = collide(a, b);
         if (!m) return;
         for (const c of m.points) {
           const { nx, ny } = m, en = [], et = [], x = c.x, y = c.y;
@@ -515,6 +528,7 @@ class World {
     let ke = 0, pe = 0, el = 0;
     for (const b of this.dyn) { ke += 0.5 * b.m * (b.vx * b.vx + b.vy * b.vy) + 0.5 * b.I * b.w * b.w; pe -= b.m * (this.gx * b.x + this.gy * b.y); }
     for (const f of this.forces) if (f.energy) el += f.energy();
+    if (this.grains) { const e = this.grains.energy(); ke += e.ke; pe += e.pe; }
     return { ke, pe, el, total: ke + pe + el };
   }
   /** The forces on each body through its joints, springs and contacts: calls fn(body, x, y, fx, fy). */
@@ -562,15 +576,14 @@ const sides = (p) => {
 const nearestOn = (s, x, y) => { const dx = s[2] - s[0], dy = s[3] - s[1], t = clamp(((x - s[0]) * dx + (y - s[1]) * dy) / (dx * dx + dy * dy || 1e-18), 0, 1); return [s[0] + t * dx, s[1] + t * dy]; };
 
 /** Where two shapes touch: { nx, ny (from a to b), points: [{ x, y, gap, id }] }, or null when they are apart. */
-function collide(a, b) {
-  const far = PH.MARGIN;
+function collide(a, b, far = PH.MARGIN) {
   if (a.p.length === 1 && b.p.length === 1) {
     const dx = b.p[0][0] - a.p[0][0], dy = b.p[0][1] - a.p[0][1], d = Math.hypot(dx, dy), gap = d - a.r - b.r;
     if (gap > far) return null;
     const nx = d > 1e-9 ? dx / d : 0, ny = d > 1e-9 ? dy / d : 1;
     return { nx, ny, points: [{ x: a.p[0][0] + nx * (a.r + gap / 2), y: a.p[0][1] + ny * (a.r + gap / 2), gap, id: 0 }] };
   }
-  if (a.p.length === 1) { const m = collide(b, a); if (!m) return null; m.nx = -m.nx; m.ny = -m.ny; return m; }
+  if (a.p.length === 1) { const m = collide(b, a, far); if (!m) return null; m.nx = -m.nx; m.ny = -m.ny; return m; }
   const S = sides(a.p);
   if (b.p.length === 1) {
     const [x, y] = b.p[0];

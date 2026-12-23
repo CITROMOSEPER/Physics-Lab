@@ -197,6 +197,7 @@ function niceCeil(v) {
 }
 /** Round limits for an axis: with zero in it, unless what is shown lies far from it. */
 function niceRange(lo, hi) {
+  if (Math.max(Math.abs(lo), Math.abs(hi)) < 1e-6) return [0, 1];
   const most = Math.max(Math.abs(lo), Math.abs(hi)) || 1;
   if (hi - lo > most * 0.25 || hi - lo < 1e-9 * most) { if (lo > 0) lo = 0; if (hi < 0) hi = 0; const n = niceCeil(Math.max(Math.abs(lo), Math.abs(hi)) || 1); return lo < -1e-3 * n ? [-n, hi > 1e-3 * n ? n : 0] : [0, n]; }
   const s = niceCeil((hi - lo) / 4), a = Math.floor(lo / s) * s;

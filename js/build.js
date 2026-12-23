@@ -8,7 +8,7 @@
 // A spring, damper, rope or cylinder whose end lies on nothing is held by the board there.
 // Parts drawn over each other without an end meeting the other are not joined.
 
-const LOOKS = new Set(['pen', 'force']);
+const LOOKS = new Set(['pen', 'force', 'moment']);
 const NEAR = 0.06;                              // grid steps: ends this near are at the same spot
 
 const toWorldXY = (x, y) => [x * M, -y * M];
@@ -19,7 +19,7 @@ function meetings(comps) {
   const list = [];
   for (const c of comps) {
     const d = TYPES[c.type];
-    if (!d || d.annotation || d.type === 'ground' || d.type === 'rail') continue;
+    if (!d || d.annotation || d.drawn || ['ground', 'rail', 'spread', 'tap'].includes(d.type)) continue;      // (these have no ends that join)
     pointsOf(c).forEach(([x, y], k) => {
       if (d.type === 'force' && k) return;       // (an arrow's tip only shows the way)
       let m = list.find((q) => Math.abs(q.x - x) < NEAR && Math.abs(q.y - y) < NEAR);
@@ -54,8 +54,8 @@ function buildWorld(scene) {
     const B = d.body(c), [x, y] = toWorldXY(B.x, B.y), p = c.props;
     const shapes = B.shapes.map((q) => {
       let P = q.p.map(([a, b]) => { const [u, v] = toWorldXY(a, b); return [u - x, v - y]; });
-      if (P.length > 2 && polyArea(P).a < 0) P = P.reverse();
-      return { r: q.r * M, p: P };
+      if (P.length > 2 && polyArea(P).a < 0) { P = P.reverse(); if (q.open) q.open = q.open.map((_, k) => q.open[(2 * P.length - 2 - k) % P.length]); }
+      return { r: q.r * M, p: P, open: q.open || null };
     });
     const still = !!(d.still || p.fixed);
     el.body = w.body({ id: c.id, x, y, m: Math.max(1e-4, B.m), I: Math.max(1e-9, B.I * M * M), fixed: still, shapes, mu: p.mu ?? 0.5, e: p.e ?? 0.2,
@@ -86,10 +86,10 @@ function buildWorld(scene) {
       under.length = slots.length = 0;
     }
     const here = [...own, ...under], rail = rails.find((c) => { const [a, b] = pointsOf(c); return segDist([m.x, m.y], a, b) < NEAR; });
-    const motors = has('motor'), twists = has('twist'), welds = has('weld'), anchors = has('anchor');
+    const motors = has('motor'), twists = has('twist'), welds = has('weld'), clamps = has('clamp'), rollers = has('roller'), anchors = [...has('anchor'), ...clamps];
     const onBoard = anchors.length || [...motors, ...twists].some((c) => (c.props.mount || 'board') === 'board');
     const at = (el) => (el?.body ? bodyPoint(el.body, X, Y) : { b: null, x: X, y: Y });
-    const J = { x: m.x, y: m.y, n: here.length + slots.length + (rail || onBoard ? 1 : 0), els: here, p: at(here[0]), list: [] };
+    const J = { x: m.x, y: m.y, n: here.length + slots.length + (rail || onBoard || rollers.length ? 1 : 0), els: here, p: at(here[0]), list: [] };
     joints.push(J);
     const joint = (j, ...who) => { w.joints.push(j); J.list.push(j); for (const e of who) if (e) (e.joints ||= []).push(j); return j; };
     for (const q of m.at) els.get(q.c.id).ends[q.k] = at(here[0]);
@@ -100,7 +100,7 @@ function buildWorld(scene) {
     const lead = here[0];
     if (!lead) {
       if (motors.length + twists.length) say((motors[0] || twists[0]), 'there is nothing here for it to turn');
-      else if (anchors.length && m.at.every((q) => q.c.type === 'anchor')) say(anchors[0], 'there is nothing here for it to hold');
+      else if (anchors.length + rollers.length && m.at.every((q) => ['anchor', 'clamp', 'roller'].includes(q.c.type))) say(anchors[0] || rollers[0], 'there is nothing here for it to hold');
       continue;
     }
     const free = here.every((e) => !e.body.fixed);
@@ -113,6 +113,9 @@ function buildWorld(scene) {
       joint({ kind: 'line', a: at(lead), b: q, ux, uy });
       if (rail.props.ends !== false) w.limits.push({ kind: 'stop', p: at(lead), q, ux, uy, lo: 0, hi: L * M });
       for (const e of here) if (e.c.type === 'block') joint({ kind: 'angle', ba: e.body, bb: null, off: 0 });
+    } else if (rollers.length && free) {
+      const c = rollers[0], a = ((c.rot || 0) * Math.PI) / 180;
+      els.get(c.id).line = joint({ kind: 'line', a: at(lead), b: at(null), ux: Math.cos(a), uy: -Math.sin(a) });
     }
     for (const e of slots) {
       const [a, b] = pointsOf(e.c), L = dist2(a, b) || 1, q = bodyPoint(e.body, ...toWorldXY(...a));
@@ -123,14 +126,14 @@ function buildWorld(scene) {
     }
 
     /* A weld: nothing here turns against the rest (nor against the board, when it is pinned to it). */
-    if (welds.length) {
-      const el = els.get(welds[0].id);
+    if (welds.length + clamps.length) {
+      const el = els.get((clamps[0] || welds[0]).id);
       for (const e of here.slice(1)) el.weld = joint({ kind: 'angle', ba: e.body, bb: lead.body, off: 0 });
       if ((anchors.length || rail) && free) el.weld = joint({ kind: 'angle', ba: lead.body, bb: null, off: 0 });
-      if (here.length + slots.length < 2 && !anchors.length && !rail) say(welds[0], 'it needs two parts that meet here');
+      if (here.length + slots.length < 2 && !anchors.length && !rail) say(welds[0] || clamps[0], 'it needs two parts that meet here');
     }
 
-    if (has('pin').length && here.length + slots.length < 2 && !rail && !onBoard) say(has('pin')[0], 'it needs two parts that lie over each other here');
+    if (has('pin').length && here.length + slots.length < 2 && !rail && !onBoard && !rollers.length) say(has('pin')[0], 'it needs two parts that lie over each other here');
 
     /* What turns, and what it is held by: a wheel or gear here first, else the bar drawn first. */
     for (const c of [...motors, ...twists]) {
@@ -174,6 +177,15 @@ function buildWorld(scene) {
     } else if (c.type === 'force') {
       if (e[0]?.b && L > 1e-6) { const F = p.F * M / L; w.forces.push(makePush(e[0], c.q[0][0] * F, -c.q[0][1] * F, p.turns)); }
       else if (!e[0]?.b) say(c, 'its tail is on nothing it could push');
+    } else if (c.type === 'moment') {
+      if (e[0]?.b) w.forces.push(makeTorque(e[0].b, null, () => p.T)); else say(c, 'there is nothing here for it to turn');
+    } else if (c.type === 'spread') {
+      // All of it, at its middle: on a rigid bar that is the same.
+      const [a, b] = el.P, on = comps.filter((o) => TYPES[o.type].body && o.type !== 'ground' && carries(o, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2)).pop(), sum = p.q1 + p.q2;
+      if (!on) { say(c, 'it lies on nothing it could load'); continue; }
+      const t = Math.abs(sum) > 1e-9 ? (p.q1 + 2 * p.q2) / (3 * sum) : 0.5, X = toWorldXY(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+      w.forces.push(makePush(bodyPoint(els.get(on.id).body, ...X), 0, (-sum / 2) * L, false));
+      el.on = on;
     }
   }
 
@@ -204,6 +216,17 @@ function buildWorld(scene) {
   }
 
   w.ready();
+
+  /* ---- water, sand and the like ---- */
+  const fills = comps.filter((c) => TYPES[c.type].fill), taps = comps.filter((c) => c.type === 'tap');
+  const all = boxAround(comps.length ? comps.map((c) => worldBox(c)).flatMap((q) => [[q[0], q[1]], [q[2], q[3]]]) : [[0, 0]], 25), [x0, y1] = toWorldXY(all[0], all[1]), [x1, y0] = toWorldXY(all[2], all[3]);
+  w.room = [x0, y0, x1, y1]; w.fine = s.grain || 0.03;              // (for what is poured in while it runs)
+  if (fills.length + taps.length) {
+    const F = fills.map((c) => ({ mat: c.type, poly: cleanOutline(pointsOf(c)).map(([x, y]) => toWorldXY(x, y)) })), area = F.reduce((q, f) => q + Math.abs(polyArea(f.poly).a), 0);
+    // As fine as asked for, unless that would be more than can be worked out in time.
+    const fine = Math.max(s.grain || 0.03, Math.sqrt(area / ((Grains.MOST * Math.sqrt(3)) / 2)));
+    w.grains = new Grains(w, fine, F, taps.map((c) => { const [x, y] = toWorldXY(...spot(c, 0.35, 0)), a = ((c.rot || 0) * Math.PI) / 180; return { mat: c.props.mat, x, y, ux: Math.cos(a), uy: -Math.sin(a), speed: c.props.v, width: c.props.wide }; }), w.room);
+  }
   if (w.tooStiff) errors.push({ msg: 'A spring or damper is too stiff for the time step: the motion may be wrong. Make the step smaller', places: [] });
   return { world: w, els, joints, meets, errors, comps };
 }
@@ -231,6 +254,7 @@ function readLoads(net) {
   });
   for (const el of net.els.values()) {
     if (el.pins) el.force = Math.hypot(el.pins.reduce((s, j) => s + w.lam[j.row], 0), el.pins.reduce((s, j) => s + w.lam[j.row + 1], 0));
+    if (el.line) el.force = Math.abs(w.lam[el.line.row]);
     if (el.weld) el.torque = w.lam[el.weld.row];
     if (el.c.type === 'rail') el.force = (el.at || []).reduce((s, J) => s + J.list.filter((j) => j.kind === 'line').reduce((q, j) => q + Math.abs(w.lam[j.row]), 0), 0);
   }

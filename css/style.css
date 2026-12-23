@@ -775,3 +775,32 @@ body:not(.ready) *, body:not(.ready) *::after { transition: none !important; }
 .ro-graph[aria-pressed="true"] { background: var(--accent); color: #fff; }
 [dir="rtl"] .readouts .ro b { margin-left: 0; margin-right: auto; }
 @media (hover: hover) { .ro-graph:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--ink) 9%, transparent); } }
+
+/* The load analysis: its bar under the simulation bar, the play button's menu and its window (from Circuit Lab). */
+#res-bar {
+  position: fixed; left: var(--selbar-x, 50%); bottom: var(--toast-b, calc(var(--bottom) + 72px)); z-index: 9; display: flex; align-items: center; gap: 8px;
+  min-height: 48px; padding: 6px 8px 6px 16px; border-radius: calc(16px * var(--sq)); corner-shape: squircle; font-weight: 500; max-width: calc(100vw - 16px); width: max-content;
+  transform: translate(-50%, 8px) scale(0.96); opacity: 0; visibility: hidden;
+  transition: transform 200ms var(--ease-out), opacity 150ms ease, visibility 0s linear 200ms;
+}
+#res-bar.on { transform: translate(-50%, 0); opacity: 1; visibility: visible; transition: transform 260ms var(--ease-out), opacity 150ms ease, visibility 0s; }
+#res-bar.bad #res-title { line-height: 1.35; max-width: 32rem; }
+body.an-mode #btn-step, body.an-mode #btn-reset, body.an-mode #speed, body.an-mode .clocks { display: none; }
+body.an-mode #btn-run[aria-pressed="false"] { background: var(--accent); color: #fff; }
+#btn-run svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+#bar-sim .ibtn.chev { width: 22px; margin-left: -2px; }
+#bar-sim .ibtn.chev svg { width: 16px; height: 16px; stroke-width: 2.2; }
+#bar-sim.vert .ibtn.chev { width: 40px; height: 22px; margin: -2px 0 0; }
+#mode-menu { z-index: 60; min-width: 290px; }
+#mode-menu .mi { align-items: center; gap: 10px; min-height: 52px; }
+#mode-menu .mi-ic svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#mode-menu .mi-t { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.2; }
+#mode-menu .mi-t b { font-weight: 600; }
+#mode-menu .mi-t small { font-size: 0.75rem; color: var(--ink-2); }
+#mode-menu .tick { width: 14px; height: 8px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-2px) rotate(-45deg); visibility: hidden; flex: none; }
+#mode-menu .mi[aria-checked="true"] .tick { visibility: visible; }
+#res-bar .seg { padding: 2px; }
+#res-bar .seg button { padding: 0 12px; white-space: nowrap; }
+#ld-canvas { display: block; width: 100%; height: clamp(300px, 56vh, 560px); touch-action: pan-y; }
+#ld-list { padding: 10px 14px; }
+@media (max-width: 640px) { #res-bar { max-width: calc(100vw - 16px); overflow-x: auto; } }

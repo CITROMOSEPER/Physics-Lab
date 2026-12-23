@@ -29,15 +29,20 @@ const SCENE_TYPES = [{ description: 'Physics Lab scene', accept: { 'application/
 const OPEN_TYPES = [{ description: 'Physics Lab', accept: { 'application/json': ['.physlb', '.json'], 'image/png': ['.png'], 'image/svg+xml': ['.svg'], 'application/pdf': ['.pdf'] } }];
 
 /* What a scene sets for itself: the time step, the speed (scene time per second of real time), and the world. */
-const SCENE_SETTINGS = { dt: 1e-3, rate: 1, g: 9.81, gdir: 0, air: 0 };
+const SCENE_SETTINGS = { dt: 1e-3, rate: 1, g: 9.81, gdir: 0, air: 0, grain: 0.03 };
 const RATE_MIN = 0.01, RATE_MAX = 10;
 const simRate = (s) => s.rate;
 const sceneSettings = (s) => {
   s = s && typeof s === 'object' ? s : {};
   const num = (k, lo, hi) => (Number.isFinite(s[k]) ? clamp(s[k], lo, hi) : SCENE_SETTINGS[k]);
-  return { dt: num('dt', 1e-6, 0.02), rate: num('rate', RATE_MIN, RATE_MAX), g: num('g', 0, 1e4), gdir: num('gdir', -360, 360), air: num('air', 0, 100) };
+  return { dt: num('dt', 1e-6, 0.02), rate: num('rate', RATE_MIN, RATE_MAX), g: num('g', 0, 1e4), gdir: num('gdir', -360, 360), air: num('air', 0, 100), grain: num('grain', 0.01, 0.2) };
 };
 const GRAVITY = [{ value: 9.81, label: 'Earth' }, { value: 1.62, label: 'Moon' }, { value: 3.71, label: 'Mars' }, { value: 24.8, label: 'Jupiter' }, { value: 0, label: 'None' }];
+/* What the play button does (as Circuit Lab's analyses). */
+const MODES = [
+  { v: 'run', label: 'In motion', sub: 'Everything moves, falls and flows', icon: '<svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z" fill="currentColor" stroke="none"/></svg>' },
+  { v: 'loads', label: 'Load analysis', sub: 'Shear force, bending moment and supports, at rest', icon: '<svg viewBox="0 0 24 24"><path d="M3 9h18"/><path d="m6 9-2.5 4h5zM18 9l-2.5 4h5z"/><path d="M12 2.5V9M9.8 6.8 12 9l2.2-2.2"/><path d="M4 17c5 5 11 5 16 0"/></svg>' },
+];
 const WORLD_MEASURES = [
   { key: 'total', label: 'All together', unit: 'J', get: (e) => e.total }, { key: 'ke', label: 'Motion', unit: 'J', get: (e) => e.ke },
   { key: 'pe', label: 'Height', unit: 'J', get: (e) => e.pe }, { key: 'el', label: 'Springs', unit: 'J', get: (e) => e.el },
@@ -51,6 +56,8 @@ function validProp(p, v) {
   const n = +v;
   return Number.isFinite(n) ? clamp(p.type === 'int' ? Math.round(n) : n, p.min ?? -1e12, p.max ?? 1e12) : p.def;
 }
+/** How far one turn of a single part goes: a text (as in Circuit Lab) and a support, a quarter; else 15°. */
+const turnOf = (c) => (TYPES[c.type].annotation || TYPES[c.type].small ? 90 : 15);
 /** a speed rounded to 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten */
 function roundRate(r) {
   const e = Math.floor(Math.log10(r)), m = r / 10 ** e;
@@ -108,7 +115,7 @@ class App {
   /** The canonical, plain form of one object ('c' part, 'p' picture). */
   plain(k, o) {
     const g = o.g && o.g.length ? { g: [...o.g] } : {};          // the groups it is in, outermost first
-    if (k === 'c') return { id: o.id, type: o.type, x: o.x, y: o.y, ...(o.q?.length ? { q: o.q.map((p) => [...p]) } : {}), ...(o.rot ? { rot: o.rot } : {}), props: { ...o.props }, ...(o.name ? { name: o.name } : {}), ...g };
+    if (k === 'c') return { id: o.id, type: o.type, x: o.x, y: o.y, ...(o.q?.length ? { q: o.q.map((p) => [...p]) } : {}), ...(o.rot ? { rot: o.rot } : {}), ...(o.flip ? { flip: true } : {}), props: { ...o.props }, ...(o.name ? { name: o.name } : {}), ...g };
     return { id: o.id, x: o.x, y: o.y, w: o.w, h: o.h, img: o.img, ...(o.opacity !== undefined && o.opacity !== 1 ? { opacity: o.opacity } : {}), ...(o.locked ? { locked: true } : {}), ...g };
   }
 
@@ -128,8 +135,9 @@ class App {
       if (!d) return null;
       const far = (v) => clamp(num(v), -1e5, 1e5), props = defaultProps(r.type), given = r.props && typeof r.props === 'object' ? r.props : {};
       for (const p of d.props) if (Object.hasOwn(given, p.key)) props[p.key] = validProp(p, given[p.key]);
-      const c = { id, type: r.type, x: far(r.x), y: far(r.y), rot: norm180(num(r.rot)), name: typeof r.name === 'string' ? r.name.slice(0, 40) : undefined, props };
+      const c = { id, type: r.type, x: far(r.x), y: far(r.y), rot: norm180(num(r.rot)), ...(r.flip && d.annotation ? { flip: true } : {}), name: typeof r.name === 'string' ? r.name.slice(0, 40) : undefined, props };
       if (d.pts) {
+        if (d.drawn) { const q = (Array.isArray(r.q) ? r.q : []).filter((p) => Array.isArray(p)).slice(0, 200).map((p) => [far(p[0]), far(p[1])]); c.q = q.length > 1 ? q : newPoints(r.type); return c; }
         const n = r.type === 'rope' ? (props.over || 0) + 1 : d.pts.length, q = Array.isArray(r.q) ? r.q.filter((p) => Array.isArray(p)).map((p) => [far(p[0]), far(p[1])]) : [];
         c.q = q.length === n ? q : r.type === 'rope' ? spread({ q: [q[q.length - 1] || d.pts[0].slice()], props }) : newPoints(r.type);
       }
@@ -233,14 +241,14 @@ class App {
     this.net = net;
     readLoads(net);
     if (this.scope?.sync()) this.renderScopeChips();
-    this.renderErrors();
+    if (this.loadMode) this.showLoads(); else this.renderErrors();
     this.editor.dirty = true;
     this.refreshHLock?.();
   }
   /** What the shape of the mechanism depends on: not the values that may change while it runs. */
   shapeKey() {
-    const G = ['r', 'w', 'h', 'n', 'mod', 'slot', 'over', 'ends', 'cross', 'vx', 'vy', 'spin', 'mount', 'fixed', 'slack'];
-    return JSON.stringify(this.scene.components.map((c) => [c.id, c.type, c.x, c.y, c.q, c.rot, G.map((k) => c.props[k])]));
+    const G = ['r', 'w', 'h', 'n', 'mod', 'slot', 'over', 'ends', 'cross', 'vx', 'vy', 'spin', 'mount', 'fixed', 'slack', 'mat', 'wide'];
+    return JSON.stringify(this.scene.components.filter((c) => !TYPES[c.type].annotation).map((c) => [c.id, c.type, c.x, c.y, c.q, c.rot, G.map((k) => c.props[k])]).concat([[this.scene.settings.grain]]));
   }
 
   /** Change made during a gesture or a toggle: worked out again, shown to others, no undo step. */
@@ -354,13 +362,14 @@ class App {
       if (!keep) this.editor.cancelPlacing();
       return;
     }
+    if (drawnOne(p) && p.drop && p.type === 'shape') p.props.m = shapeMass([[0, 0], ...p.q]);
     if (p.from && twoEnded(p) && dist2([0, 0], p.q[p.q.length - 1]) < 0.3) { p.from = null; return; }      // (both ends at one spot: nothing)
     const c = this.accept('c', { id: uid(), type: p.type, x: p.x, y: p.y, q: p.q, rot: p.rot, props: p.props });
     c.name = this.nextName(p.type);
     this.scene.components.push(c);
     keep = keep || p.sticky;
     this.editor.sel = keep ? new Set() : new Set([c.id]);
-    if (keep) { p.from = null; p.q = newPoints(p.type); } else this.editor.cancelPlacing();
+    if (keep) { p.from = null; p.q = newPoints(p.type); p.props = { ...p.props }; } else this.editor.cancelPlacing();
     this.commit();
     this.selectionChanged();
   }
@@ -372,6 +381,7 @@ class App {
     const tool = this.editor.placing ? null : this.editor.tool;
     for (const b of document.querySelectorAll('#dock .tool')) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
     this.updateSelBar();
+    this.refreshInspector(true);
   }
 
   /** Put copies of parts and pictures on the board, moved by (dx, dy), selected. */
@@ -528,16 +538,17 @@ class App {
   /** Turned a quarter about its middle; a single block, wheel or gear, by 15°. */
   rotateSelection(dir = 1, held = false) {
     const ed = this.editor, p = ed.placing;
-    if (p && !p.sticker) { if (p.from) return; if (TYPES[p.type].turns) p.rot = norm180(p.rot + 15 * dir); else if (p.q) p.q = p.q.map(([x, y]) => (dir > 0 ? [-y, x] : [y, -x])); ed.dirty = true; return; }
+    if (p && !p.sticker) { if (p.from) return; if (TYPES[p.type].turns) p.rot = norm180(p.rot + turnOf(p) * dir); else if (p.q) p.q = p.q.map(([x, y]) => (dir > 0 ? [-y, x] : [y, -x])); ed.dirty = true; return; }
     if (ed.drag && !held) return;
     const { comps } = this.selectedItems();
     if (!comps.length) return;
-    if (comps.length === 1 && TYPES[comps[0].type].turns) comps[0].rot = norm180((comps[0].rot || 0) + 15 * dir);
+    if (comps.length === 1 && TYPES[comps[0].type].turns) comps[0].rot = norm180((comps[0].rot || 0) + turnOf(comps[0]) * dir);
     else this.turnAll(comps, (x, y, px, py) => (dir > 0 ? [px - (y - py), py + (x - px)] : [px + (y - py), py - (x - px)]), (c) => { c.rot = norm180((c.rot || 0) + 90 * dir); });
     if (held) this.live(); else this.commit();
   }
   /** Moves every point of these parts by fn(x, y, middle x, middle y), what each is then turned by `each`. */
   turnAll(comps, fn, each) {
+    for (const c of comps) if (c.type === 'ground') settleGround(c);
     const all = comps.flatMap(pointsOf), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
     const px = Math.round(Math.min(...xs) + Math.max(...xs)) / 2, py = Math.round(Math.min(...ys) + Math.max(...ys)) / 2;
     for (const c of comps) { setPoints(c, pointsOf(c).map(([x, y]) => fn(x, y, px, py))); if (TYPES[c.type].turns) each(c); }
@@ -549,10 +560,12 @@ class App {
     if (ed.placing || ed.drag) return;
     const { comps } = this.selectedItems();
     if (!comps.length) return;
-    this.turnAll(comps, (x, y, px, py) => (vertical ? [x, 2 * py - y] : [2 * px - x, y]), (c) => { c.rot = norm180(-(c.rot || 0)); });
+    this.turnAll(comps, (x, y, px, py) => (vertical ? [x, 2 * py - y] : [2 * px - x, y]), (c) => { if (TYPES[c.type].annotation) { c.flip = !c.flip; c.rot = norm180((vertical ? 180 : 0) - (c.rot || 0)); } else c.rot = norm180(['tap', 'clamp'].includes(c.type) ? (vertical ? 0 : 180) - (c.rot || 0) : ['anchor', 'roller'].includes(c.type) ? (vertical ? 180 : 0) - (c.rot || 0) : -(c.rot || 0)); });
     for (const c of comps) {
+      if (c.type === 'ground') { const P = pointsOf(c); setPoints(c, [P[1], P[0]]); }        // (its solid side mirrored too)
       const p = c.props, neg = (k) => { if (p[k]) p[k] = -p[k]; };
       if (c.type === 'motor') { neg('rpm'); neg('T'); neg('amp'); }
+      if (c.type === 'moment') neg('T');
       if (c.type === 'twist') neg('rest');
       neg(vertical ? 'vy' : 'vx');
       if (TYPES[c.type].turns) neg('spin'); else if (c.type === 'bar' || c.type === 'plate') neg('w');
@@ -723,6 +736,7 @@ class App {
   loop(ts) {
     const dt = Math.min(0.05, Math.max(0, (ts - this.last) / 1000));
     this.last = ts;
+    this.pourTick();
     this.simTick();
     this.editor.frame(dt);
     if (this.settings.scope && this.scope.dirty) { this.scope.render(); this.scope.dirty = false; }
@@ -798,10 +812,11 @@ class App {
   }
   pull(wx, wy) { const h = this.world?.hand; if (h) [h.x, h.y] = toWorldXY(wx, wy); }
   letGo() { if (this.world) this.world.hand = null; this.editor.dirty = true; }
-  runPressed() { this.setRunning(!this.running); }
+  runPressed() { if (this.loadMode) { if (!this.results) this.showLoads(); this.openSheet('#loads'); this.renderLoadSheet(); return; } this.setRunning(!this.running); }
   setRunning(on) {
+    if (on && this.loadMode) on = false;                    // (nothing moves while the loads are looked at)
     if (on && this.world?.error) { this.net = null; this.trails.clear(); this.scope.clear(); this.recompile(); }
-    if (on !== this.running) this.editor?.drag && ['move', 'joint', 'grip'].includes(this.editor.drag.kind) && this.editor.abandon();
+    if (on !== this.running) this.editor?.drag && ['move', 'joint', 'grip', 'turn'].includes(this.editor.drag.kind) && this.editor.abandon();
     this.running = !!on;
     if (!on) this.letGo?.();
     document.body.classList.toggle('moving', !this.atStart);
@@ -810,6 +825,7 @@ class App {
     b.title = on ? 'Pause (Space)' : 'Run (Space)';
     b.setAttribute('aria-label', on ? 'Pause' : 'Run');
     b.setAttribute('aria-pressed', String(!!on));
+    if (this.loadMode) { b.innerHTML = MODES[1].icon; b.title = 'Diagrams (Space)'; b.setAttribute('aria-label', 'Diagrams'); }
     if (this.editor) { this.editor.hoverJoint = null; this.editor.dirty = true; }
   }
 
@@ -830,6 +846,99 @@ class App {
     this.editor.dirty = true;
   }
 
+  /* ================= load analysis (js/loads.js) =================
+     The play button's other use, as Circuit Lab's analyses are: nothing moves; what the bars carry is drawn on them,
+     kept up to date as the scene changes. */
+  get loadMode() { return this.settings.mode === 'loads'; }
+  get loadKind() { return SHOWN.some((s) => s.v === this.settings.loadKind) ? this.settings.loadKind : 'M'; }
+  setMode(mode, quiet = false) {
+    this.settings.mode = mode; if (!quiet) this.saveSettings();
+    document.body.classList.toggle('an-mode', mode === 'loads');
+    if (mode === 'loads') { if (!this.atStart) this.resetSim(); this.showLoads(); } else this.hideLoads();
+    this.setRunning(false);
+    this.renderModeMenu();
+    this.layoutPanels?.();
+  }
+  showLoads() {
+    clearTimeout(this.loadT);
+    this.results = new Loads(this.scene, this.net, !!this.settings.ownWeight);
+    this.renderLoadBar();
+    this.renderErrors();
+    if ($('#loads').classList.contains('open')) this.renderLoadSheet();
+    this.editor.dirty = true;
+  }
+  hideLoads() { if (!this.results) return; this.results = null; this.renderLoadBar(); this.renderErrors(); this.editor.dirty = true; }
+  renderLoadBar() {
+    const bar = $('#res-bar'), r = this.results, bad = r && (r.error || (!r.bars.length && 'There is no bar to work out: draw one, and hold it at both ends'));
+    bar.classList.toggle('on', !!r); bar.classList.toggle('bad', !!bad);
+    if (!r) return;
+    $('#res-title').textContent = bad || ''; $('#res-title').hidden = !bad;
+    $('#res-kinds').hidden = $('#res-table').hidden = !!bad;
+    this.setSeg('loadkind', this.loadKind);
+  }
+  initLoads() {
+    $('#res-close').innerHTML = ICONS.close;
+    $('#res-close').onclick = () => this.setMode('run');
+    const seg = $('#res-kinds');
+    for (const s of SHOWN) { const b = document.createElement('button'); b.dataset.value = s.v; b.textContent = s.label; b.setAttribute('role', 'radio'); seg.appendChild(b); }
+    $('#res-table').onclick = () => { this.openSheet('#loads'); this.renderLoadSheet(); };
+    const sw = (key, label, note, def) => { const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<div><span>${escapeHtml(label)}</span><p class="note">${escapeHtml(note)}</p></div>`; r.appendChild(this.toggle(this.settings[key] ?? def, (v) => { this.settings[key] = v; this.saveSettings(); this.showLoads(); })); $('#ld-opts').appendChild(r); };
+    sw('ownWeight', 'The bars’ own weight', 'Off, as in most exercises.', false);
+    sw('tension', 'Moment on the pulled side', 'The bending moment is drawn on the side of the bar that is stretched: below, where it sags.', true);
+    const cv = $('#ld-canvas');
+    cv.addEventListener('pointermove', (e) => { this.loadCursor = e.clientX - cv.getBoundingClientRect().left; this.drawLoadSheet(); });
+    cv.addEventListener('pointerleave', () => { this.loadCursor = null; this.drawLoadSheet(); });
+    $('#ld-csv').onclick = async () => { const b = this.loadBar(); if (b && (await this.saveBlob(new Blob(['\ufeff' + this.results.csv(b)], { type: 'text/csv' }), `${this.safeName()} ${b.c.name || ''}.csv`.replace(' .csv', '.csv'), 'CSV file', 'csv'))) this.toast('Exported CSV'); };
+    $('#btn-mode').addEventListener('click', () => {
+      const m = $('#mode-menu'), open = !m.classList.contains('open');
+      this.closeMenus();
+      if (!open) return;
+      this.renderModeMenu();
+      m.classList.add('open');
+      $('#btn-mode').setAttribute('aria-expanded', 'true');
+      this.besidePanel(m, $('#bar-sim').getBoundingClientRect(), this.edgeOf ? this.edgeOf(this.PANELS[1]) : 'top', 8);
+    });
+    this.renderModeMenu();
+  }
+  renderModeMenu() {
+    const m = $('#mode-menu');
+    m.innerHTML = '';
+    for (const a of MODES) {
+      const b = document.createElement('button');
+      b.className = 'mi'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String((a.v === 'loads') === this.loadMode));
+      b.innerHTML = `<span class="mi-ic">${a.icon}</span><span class="mi-t"><b>${escapeHtml(a.label)}</b><small>${escapeHtml(a.sub)}</small></span><i class="tick"></i>`;
+      b.onclick = () => { this.closeMenus(); this.setMode(a.v); };
+      m.appendChild(b);
+    }
+  }
+  /** The bar the window is about: the one selected, or chosen there, or the longest. */
+  loadBar() {
+    const r = this.results;
+    if (!r || r.error || !r.bars.length) return null;
+    return r.bar([...this.editor.sel][0]) || r.bar(this.loadOf) || [...r.bars].sort((a, b) => b.L - a.L)[0];
+  }
+  renderLoadSheet() {
+    const r = this.results, b = this.loadBar();
+    if (!b) { this.closeSheet('#loads'); return; }
+    const host = $('#ld-pick'); host.innerHTML = '';
+    if (r.bars.length > 1) host.appendChild(this.dropdown(r.bars.map((q) => ({ value: q.c.id, label: `${q.c.name || 'Bar'} · ${fmtQ(q.L, 'm')}` })), b.c.id, (id) => { this.loadOf = id; this.editor.sel = new Set([id]); this.selectionChanged(); this.drawLoadSheet(); }));
+    // What each support holds with.
+    const box = $('#ld-list'); box.innerHTML = '';
+    const line = (name, text) => { const d = document.createElement('div'); d.className = 'ro'; d.innerHTML = `<span>${escapeHtml(name)}</span><b data-l10n="off">${escapeHtml(text)}</b>`; box.appendChild(d); };
+    const by = new Map();
+    for (const s of r.supports) { const q = by.get(s.c) || { fx: 0, fy: 0, m: 0 }; q.fx += s.fx || 0; q.fy += s.fy || 0; q.m += s.m || 0; by.set(s.c, q); }
+    const z = (v) => (Math.abs(v) < 1e-6 ? 0 : v);
+    for (const [c, q] of by) line(c.name || TYPES[c.type].name, [`↑ ${fmtQ(z(q.fy), 'N')}`, z(q.fx) ? `→ ${fmtQ(q.fx, 'N')}` : '', z(q.m) ? `↺ ${fmtQ(q.m, 'N·m')}` : ''].filter(Boolean).join('   '));
+    for (const s of r.sticks) line(s.c.name || TYPES[s.c.type].name, fmtQ(z(s.F), 'N'));
+    this.drawLoadSheet();
+  }
+  drawLoadSheet() {
+    const b = this.loadBar();
+    if (!b || !$('#loads').classList.contains('open')) return;
+    const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    this.results.sheet($('#ld-canvas'), b, { ink: v('--ink'), soft: v('--ink-2'), grid: v('--scope-grid'), tip: { bg: v('--tip'), ink: v('--tip-ink') }, cursor: this.loadCursor ?? null, tension: this.settings.tension !== false });
+  }
+
   /* ================= bars and menus ================= */
 
   buildBars() {
@@ -842,6 +951,9 @@ class App {
     ic('#btn-inspector', 'inspector').onclick = () => this.togglePanel();
     $('#speed-icon').innerHTML = ICONS.gauge;
     $('#btn-run').onclick = () => this.runPressed();
+    this.initLoads();
+    document.body.classList.toggle('an-mode', this.loadMode);
+    this.setRunning(false);
     // The speed: scene time per second, RATE_MIN to RATE_MAX on a logarithmic slider, in round steps.
     const span = Math.log10(RATE_MAX / RATE_MIN);
     this.slider($('#speed'), {
@@ -914,7 +1026,7 @@ class App {
     $('#live-pill').addEventListener('click', () => { this.toggleMenu('#people-menu', '#live-pill'); if ($('#people-menu').classList.contains('open')) this.renderPeople(); });
     $('#people-share').addEventListener('click', () => { this.closeMenus(); this.openShare(); });
     document.addEventListener('pointerdown', (e) => {
-      if (!e.target.closest('.menu, #btn-menu, #btn-zoom, #btn-search, #live-pill, #lang-btn, .dd')) this.closeMenus();
+      if (!e.target.closest('.menu, #btn-menu, #btn-zoom, #btn-search, #live-pill, #btn-mode, #lang-btn, .dd')) this.closeMenus();
     }, true);
   }
   toggleMenu(sel, btn) {
@@ -944,7 +1056,7 @@ class App {
   closeMenus() {
     for (const m of document.querySelectorAll('.menu.open')) if (m.id !== 'g-menu') m.classList.remove('open');
     this.pickAnchor?.setAttribute('aria-expanded', 'false');
-    for (const b of document.querySelectorAll('#btn-menu, #btn-zoom, #btn-search, #live-pill, #lang-btn, .dd, .err-more')) b.setAttribute('aria-expanded', 'false');
+    for (const b of document.querySelectorAll('#btn-menu, #btn-zoom, #btn-search, #live-pill, #btn-mode, #lang-btn, .dd, .err-more')) b.setAttribute('aria-expanded', 'false');
   }
 
   /* Zoom lock (the zoom menu, as in Whiteboard): the zoom stays where it is. Pinching only moves the
@@ -1184,7 +1296,7 @@ class App {
     root.style.setProperty('--scope-b', Math.round(innerHeight - off.bottom) + 'px');
     const scope = this.settings.scope ? Math.round(this.scopeH || this.settings.scopeH) + 10 : 0;
     root.style.setProperty('--toast-b', Math.round(innerHeight - off.bottom + scope + 14) + 'px');
-    this.lay = { top: off.top, left: off.left, right: innerWidth - off.right, bottom: innerHeight - off.bottom + scope };
+    this.lay = { top: off.top, left: off.left, right: innerWidth - off.right, bottom: innerHeight - off.bottom + scope + (this.loadMode ? 62 : 0) };
     this.selRow = inRow ? null : Math.round(U.below);
     this.selBelow = Math.round(inRow ? off.top : U.below);
     root.style.setProperty('--banner-top', Math.round(this.selBelow + (inRow ? 0 : 56)) + 'px');
@@ -1471,6 +1583,7 @@ class App {
         dragging = true;
         clearTimeout(holdT);
         this.startPlacing(type, false);
+        if (this.editor.placing) this.editor.placing.drop = true;
         this.closeMenus();
         document.body.classList.add('dragging-part');
         this.editor.ghostAt(...at);
@@ -1521,11 +1634,34 @@ class App {
   /** Start putting down parts of a type. sticky: one at every tap or click until cancelled. */
   startPlacing(type, sticky) {
     if (!TYPES[type]) return;
-    if (!this.atStart) this.resetSim();                // (things are built at the start)
+    if (!this.atStart && !TYPES[type].annotation && !TYPES[type].fill) this.resetSim();                // (things are built at the start; a note can be put down any time, and a material poured in)
     this.editor.startPlacing(type);
     this.editor.placing.sticky = !!sticky;
     this.placingChanged();
+    if (sticky && pours(this.editor.placing, this)) this.told('pour');
+    else if (sticky && drawnOne(this.editor.placing) && !this.toldDraw) { this.toldDraw = true; this.toast('Draw its outline by hand, or click its corners and then the first one again', null, null, 6000); }
     if (sticky && twoEnded(this.editor.placing) && !this.toldEnds) { this.toldEnds = true; this.toast('Drag from one end to the other, or click both. Ends that meet are joined', null, null, 5000); }
+  }
+
+  /* ---------- pouring by hand, while things move ----------
+     A material chosen in the dock then doesn't take things back to the start: pressed on the board, it is poured there, for
+     as long as it is held. It is no part of the scene: back at the start, it is gone. */
+  get brush() { return clamp(this.settings.brush || 0.05, 0.015, 0.4); }        // m
+  told(what) { if (this['told_' + what]) return; this['told_' + what] = true; this.toast('Press and hold to pour. Back at the start, it is gone again', null, null, 5000); }
+  pourTick() {
+    const ed = this.editor, d = ed.drag, w = this.world;
+    if (d?.kind !== 'pour' || !w || w.error || !pours(ed.placing, this)) return;
+    const [x, y] = toWorldXY(...d.at), from = d.last || [x, y], r = this.brush, n = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / r));
+    d.last = [x, y];
+    if (!w.grains) { if (this.wiping) return; w.grains = new Grains(w, w.fine, [], [], w.room); }
+    // (what is poured outside the scene's room is kept too)
+    const R = w.grains.bounds; w.grains.bounds = [Math.min(R[0], x - 1), Math.min(R[1], y - 1), Math.max(R[2], x + 1), Math.max(R[3], y + 1)];
+    for (let i = 1; i <= n; i++) {
+      const u = from[0] + ((x - from[0]) * i) / n, v = from[1] + ((y - from[1]) * i) / n;
+      if (this.wiping) w.grains.wipe(u, v, r);
+      else if (w.grains.sprinkle(u, v, r, ed.placing.type, d.stroke) < 0) { if (!this.toldFull) { this.toldFull = true; this.toast('That is as much as can be worked out at once: take some away, or set a larger grain size'); } break; }
+    }
+    ed.dirty = true;
   }
 
   /** Finding a part: beside the dock, as big as there is room for beside the bars, up to a comfortable size. */
@@ -1627,7 +1763,8 @@ class App {
     if (!this.settings.inspector) return;
     const { comps, pics } = this.selectedItems();
     host.innerHTML = '';
-    if (comps.length === 1 && !pics.length) this.inspectComponent(host, comps[0]);
+    if (pours(this.editor.placing, this)) this.inspectPour(host, this.editor.placing.type);
+    else if (comps.length === 1 && !pics.length) this.inspectComponent(host, comps[0]);
     else if (pics.length === 1 && !comps.length) this.inspectPicture(host, pics[0]);
     else if (comps.length + pics.length > 1) this.inspectMulti(host, comps, pics);
     else this.inspectScene(host);
@@ -1766,14 +1903,19 @@ class App {
       this.row(s1, 'Length', this.numberInput(+(L * M).toFixed(5), 'm', (v) => to(v / M, a), { min: 0.001 }));
       this.row(s1, 'Angle', this.numberInput(+a.toFixed(2), '°', (v) => to(L, v)));
     }
-    if (d.turns) this.row(s1, 'Angle', this.numberInput(c.rot ? -c.rot : 0, '°', (v) => { c.rot = norm180(-v); this.commit(); }));
+    if (d.turns && !d.annotation) this.row(s1, 'Angle', this.numberInput(c.rot ? -c.rot : 0, '°', (v) => { c.rot = norm180(-v); this.commit(); }));
     if (d.gear) { const r = this.row(s1, 'Radius', document.createElement('span')); r.lastChild.className = 'ival'; r.lastChild.textContent = fmtQ(gearR(c) * M, 'm'); }
     const shown = d.props.filter((p) => !p.hidden && !(p.when && !p.when(c.props)));
     for (const p of shown) if (!p.more) put(s1, p);
     const start = c.props.fixed ? [] : shown.filter((p) => p.more);
     if (start.length) { const s = this.section(host, 'At the start'); for (const p of start) put(s, { ...p, more: false }); }
     // Live values, each with a button that graphs it.
-    if (d.measures) this.valueRows(this.section(host, 'Live values'), c.id, d.measures, () => { const el = this.elOf(c); return el && this.world ? d.measures.map((m) => fmtQ(m.get(el, this.world), m.unit)) : []; });
+    const bar = this.results?.bar(c.id);
+    if (bar) {                                      // looked at for its loads: the greatest of each, and its diagrams
+      const s = this.section(host, 'Load analysis'), box = document.createElement('div'); box.className = 'readouts';
+      for (const k of SHOWN) { const v = bar.s.reduce((m, p) => (Math.abs(p[k.v]) > Math.abs(m) ? p[k.v] : m), 0), r = document.createElement('div'); r.className = 'ro'; r.innerHTML = `<span>${escapeHtml(k.label)}</span><b>${escapeHtml(fmtBend(v, k.unit))}</b>`; box.appendChild(r); }
+      s.appendChild(box); this.actions(host, [['wave', 'Diagrams', () => { this.openSheet('#loads'); this.renderLoadSheet(); }, 'wide']]);
+    } else if (d.measures) this.valueRows(this.section(host, 'Live values'), c.id, d.measures, () => { const el = this.elOf(c); return el && this.world ? d.measures.map((m) => fmtQ(m.get(el, this.world), m.unit)) : []; });
   }
   /** Rows of values that keep up with the motion: a name, the value, and a button for the graph. */
   valueRows(sec, id, list, read) {
@@ -1809,6 +1951,12 @@ class App {
     const toBack = () => { const c = this.scene; c.pictures = [p, ...c.pictures.filter((q) => q !== p)]; this.commit(); };
     this.actions(host, [['chevron', 'To front', toFront], ['back', 'To back', toBack]]);
   }
+  inspectPour(host, type) {
+    this.header(host, TYPES[type].name, 'Press and hold on the board to pour', type);
+    const s = this.section(host), lo = Math.log(0.015), hi = Math.log(0.4);
+    this.row(s, 'Size', this.slider(this.makeSlider('Size'), { get: () => (Math.log(this.brush) - lo) / (hi - lo), set: (t) => { this.settings.brush = +Math.exp(lo + t * (hi - lo)).toPrecision(3); this.editor.dirty = true; }, text: () => fmtQ(this.brush * 2, 'm', 2), end: () => this.saveSettings() }));
+    this.row(s, 'Take away instead', this.toggle(this.wiping, (v) => { this.wiping = v; this.editor.dirty = true; }));
+  }
   inspectMulti(host, comps, pics) {
     this.header(host, `${comps.length + pics.length} items selected`, [comps.length && `${comps.length} part${comps.length > 1 ? 's' : ''}`, pics.length && `${pics.length} picture${pics.length > 1 ? 's' : ''}`].filter(Boolean).join(' · '));
   }
@@ -1831,6 +1979,12 @@ class App {
     this.row(s1, 'Strength', this.numberInput(cs.g, 'm/s²', (v) => { set('g', v); this.refreshInspector(true); }, { min: 0, max: 1e4 }));
     this.row(s1, 'Turned by', this.numberInput(cs.gdir, '°', (v) => set('gdir', v), { min: -360, max: 360 })).title = 'Which way gravity pulls, turned from straight down';
     this.row(s1, 'Air resistance', this.numberInput(cs.air, '1/s', (v) => set('air', v), { min: 0, max: 100 })).title = 'What share of its speed everything loses each second';
+    const G = this.world?.grains;
+    if (G) {
+      const s3 = this.section(host, 'Materials'), r = this.row(s3, 'Grain size', this.numberInput(cs.grain, 'm', (v) => { set('grain', v); this.refreshInspector(true); }, { min: 0.01, max: 0.2 }));
+      r.title = 'How far apart the particles are: smaller looks finer and takes longer. A lot of material is made coarser by itself';
+      const k = this.row(s3, 'Particles', document.createElement('span')); k.lastChild.className = 'ival'; k.lastChild.id = 'n-grains'; k.lastChild.textContent = `${G.n}${G.s > cs.grain * 1.001 ? ` · ${fmtQ(G.s, 'm')}` : ''}`;
+    }
     const s2 = this.section(host, 'Simulation');
     this.row(s2, 'Time step', this.numberInput(cs.dt, 's', (v) => { set('dt', v); this.updateSpeedTitle(); }, { min: 1e-6, max: 0.02 }));
     const f = this.row(s2, 'Ways to move', document.createElement('span'));
@@ -1841,6 +1995,8 @@ class App {
   updateLive() {
     $('#clock').textContent = fmtTime(this.world?.t || 0);
     this.showRealSpeed();
+    const ng = $('#n-grains'), n = this.world?.grains?.n;
+    if (ng && n !== undefined && !ng.textContent.startsWith(n + ' ') && ng.textContent !== String(n)) ng.textContent = ng.textContent.replace(/^\d+/, n);
     const lr = this.liveRows;
     if (!lr || !this.settings.inspector) return;
     lr.read().forEach((v, i) => { const b = lr.box.children[i]?.querySelector('b'); if (b && b.textContent !== v) b.textContent = v; });
@@ -2196,6 +2352,8 @@ class App {
     Live.stop();
     this.setScene(this.exampleData(ex), { fit: false, history: 'step', doc: { title: WB.l10n ? WB.l10n.t(ex.name) : ex.name, ref: null, fileHandle: null, saveTarget: 'gallery' } });
     this.markSaved();
+    if ((ex.mode === 'loads') !== this.loadMode) this.setMode(ex.mode || 'run');
+    if (ex.kind) { this.settings.loadKind = ex.kind; this.renderLoadBar(); }
     if (this.settings.scope !== !!this.scope.traces.length && !NARROW()) this.toggleScope(!!this.scope.traces.length);     // (the graph, for those that have something on it)
     this.setRunning(true);
     requestAnimationFrame(() => this.editor.fit(true));
@@ -2485,6 +2643,7 @@ class App {
       g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0);
       return { canvas: c, dpr: this.editor.dpr, background: bg };
     };
+    this.segs.loadkind = (v) => { s.loadKind = v; this.saveSettings(); this.setSeg('loadkind', v); this.editor.dirty = true; };
     this.segs.grid = (v) => { s.gridStyle = v; this.saveSettings(); this.setSeg('grid', v); this.editor.dirty = true; };
     const sw = (host, label, key, note) => {
       const r = document.createElement('div');
@@ -2606,7 +2765,7 @@ class App {
         case '+': case '=': this.ACTIONS['zoom-in'](); return;
         case '-': case '_': this.ACTIONS['zoom-out'](); return;
         case '/': e.preventDefault(); this.toggleSearch(); return;
-        case 'Enter': { const { comps } = this.selectedItems(); if (comps.length === 1) { e.preventDefault(); this.editComponent(comps[0]); } return; }
+        case 'Enter': { if (ed.placing?.path?.length > 2) { e.preventDefault(); ed.finishOutline(ed.placing.path); return; } const { comps } = this.selectedItems(); if (comps.length === 1) { e.preventDefault(); this.editComponent(comps[0]); } return; }
         case '.': this.stepOnce(); return;
         case '0': this.resetSim(); return;
       }
@@ -2614,6 +2773,7 @@ class App {
       switch (k) {
         case 'v': this.setTool('select'); break;
         case 'b': place('bar'); break;
+        case 'p': place('shape'); break;
         case 'w': place('wheel'); break;
         case 'k': place('spring'); break;
         case 'a': place('anchor'); break;
@@ -2630,6 +2790,7 @@ class App {
         default: return;
       }
     });
+    for (const kind of ['keydown', 'keyup']) window.addEventListener(kind, (e) => { const d = this.editor.drag; if (e.key === 'Shift' && d?.kind === 'turn' && d.to) { d.shift = kind === 'keydown'; this.editor.applyTurn(d); } });
     window.addEventListener('keyup', (e) => {
       if (e.code !== 'Space') return;
       const ed = this.editor;
@@ -2935,7 +3096,7 @@ class App {
   /* What is wrong, in the banner at the top: why it stopped, and what is not joined as it should be; the first one, and
      with more, a list of them all under it. Each one clicked goes to where it is. */
   renderErrors() {
-    const err = this.world?.error, all = [...(err ? [{ msg: err, places: [] }] : []), ...(this.net?.errors || [])];
+    const err = this.world?.error, all = [...(err ? [{ msg: err, places: [] }] : []), ...(this.loadMode ? this.results?.notes || [] : this.net?.errors || [])];
     const b = $('#banner'), menu = $('#err-menu');
     this.errorList = all;
     if (!all.length) { const was = !b.hidden; b.hidden = true; menu.classList.remove('open'); if (was) this.fitSelBar(); return; }

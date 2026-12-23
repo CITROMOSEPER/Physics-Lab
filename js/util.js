@@ -40,7 +40,7 @@ function fmtSI(v, unit = '', digits = 3, space = true) {
 }
 
 /* Units that read better without a prefix (0.25 m, not 250 mm; 0.5 kg, never 500 mkg). */
-const BARE = new Set(['m', 'kg', 'm/s', 'm/s²', 'rad/s', '°', 'rpm', '1/s', '×', '%', 'kg·m²', '']);
+const BARE = new Set(['m', 'kg', 'm/s', 'm/s²', 'rad/s', '°', 'rpm', '1/s', 'mm', '×', '%', 'kg·m²', '']);
 /** A quantity: 0.25 "m" -> "0.25 m", 1200 "N/m" -> "1.2 kN/m" */
 function fmtQ(v, unit = '', digits = 3) {
   if (!Number.isFinite(v)) return '—';

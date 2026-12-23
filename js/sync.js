@@ -25,8 +25,8 @@
 
   /* Public identifiers of this app at Dropbox and Google. Safe to publish: each only works from the
      web addresses registered with the provider, and neither is a secret. */
-  const DROPBOX_KEY = '8am74narkt515z2';
-  const GOOGLE_CLIENT = '581421607171-fef5iu7enoo87kqef9dl32q905v5rsur.apps.googleusercontent.com';
+  const DROPBOX_KEY = 'p36texyd4403rvk';
+  const GOOGLE_CLIENT = '18837544479-epji4931nmo9ben4ipfj6kjtf5lu28ph.apps.googleusercontent.com';
   const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.file';   // only files this app made
   const NAMES = { dropbox: 'Dropbox', google: 'Google Drive' };
   const INDEX = '.gallery.json';

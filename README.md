@@ -1,7 +1,7 @@
 # Physics Lab
 
 Build mechanisms and watch them move, in the browser: bars, wheels, gears, springs, dampers, ropes and motors, with
-graphs of anything they do. A sibling of [Whiteboard](https://github.com/CITROMOSEPER/Whiteboard) and
+graphs of anything they do; pour water and sand on them, or work out the loads in a beam. [Website](https://citromoseper.github.io/Physics-Lab-site/). A sibling of [Whiteboard](https://github.com/CITROMOSEPER/Whiteboard) and
 [Circuit Lab](https://github.com/CITROMOSEPER/Circuit-Lab), in the same look. No build step and nothing to install:
 plain scripts, so it opens straight from disk and can be served as it is.
 
@@ -12,16 +12,22 @@ plain scripts, so it opens straight from disk and can be served as it is.
 - **Real mechanics**: joints are exact (not springy), so a pendulum keeps its period and its energy. Contacts with
   friction and bounce, ropes over pulleys, end stops, and motors that can stall. `tests/run.py` compares it with formulas.
 - **Parts**
-  - *Bodies*: bar (also slotted), plate, block, wheel, gear, ring gear.
-  - *Joints*: fixed pivot, pin, rail, weld, torsion spring.
+  - *Bodies*: bar (also slotted), plate, block, wheel, gear, ring gear, and a **shape** of any outline, drawn by hand.
+  - *Joints*: fixed pivot, pin, rail, roller support, clamp, weld, torsion spring.
   - *Drives*: motor (steady speed, swinging, steady torque), actuator, belt.
-  - *Springs and forces*: spring (with damping, a shock absorber), damper, rope, force.
+  - *Springs and forces*: spring (with damping, a shock absorber), damper, rope, force, spread load, moment.
+  - *Materials*: water, oil, honey, sand, gravel, jelly, and a tap that pours them.
   - *Surroundings*: ground, pen (draws the path of a spot), text.
+- **Water, sand and jelly** as thousands of particles that push the solid parts and are pushed by them, drawn at the start or poured in by hand while it runs: things float at about
+  the right depth, water turns a wheel, sand heaps up. (Good to a few per cent, not exact as the joints are.)
+- **Load analysis** (the arrow beside Run): for beams, frames and trusses at rest, the shear force, bending moment, normal force
+  and deflection along every bar, and what each support holds; also with more supports than statics alone can solve. Drawn on
+  the bars, or under each other in a window, with values under the pointer and as CSV.
 - **Pull on it while it runs**: take hold of any part with the pointer.
 - **Graphs** of positions, speeds, forces, torques, power and energy; saved as a table (CSV) too.
 - **See the forces**: bars and springs turn blue when pulled and red when pressed; arrows for speeds and forces (Settings).
 - **The world**: gravity (Earth, Moon, Mars, Jupiter, none or your own, in any direction), air resistance, time step, speed.
-- **22 examples** and built-in stickers of common mechanisms.
+- **34 examples** and built-in stickers of common mechanisms.
 - From Whiteboard and Circuit Lab: gallery and stickers in a folder of yours, sync through your own Dropbox or Google
   Drive, share links and live boards, pictures and PDFs on the board, export to PNG, JPEG, WebP, BMP, SVG and PDF (every
   file opens again as the scene), paper sizes, groups, laser pointer, dark mode, touch and pen, fourteen languages.
@@ -37,6 +43,8 @@ self-contained HTML file, and the app as an installable website.
 | --- | --- |
 | `js/physics.js` | The mechanics: exact joints with Runge–Kutta, then contacts and other one-sided forces as impulses |
 | `js/parts.js` | Every part: its values, shape, drawing and what can be measured on it |
+| `js/grains.js` | Water, sand, jelly: particles moved by positions, and outlines cut into convex pieces |
+| `js/loads.js` | The load analysis: bars as elastic beams (finite elements), diagrams on the board and in a window |
 | `js/build.js` | Which parts meet where, and the mechanism that makes |
 | `js/editor.js` | The board: drawing, dragging, snapping, touch |
 | `js/graph.js` | The graph |

@@ -39,6 +39,14 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
   `js/build.js` is the only place that turns one into the other.
 - After any change to `physics.js`, `build.js` or the bodies in `parts.js`, run `python tests/run.py`. A new kind of joint or
   force gets a check there against a formula.
+- `js/grains.js` (water, sand, jelly) is approximate and slow by nature: `Grains.MOST` caps the particles to what keeps up with
+  real time. A particle gives a body back exactly what it is pushed with, as a force over the next steps (`F`).
+- `js/loads.js` is on its own: it reads the scene and `buildWorld`'s meetings, not the running mechanics. Its checks are
+  `tests/loads.js`, statics-table cases. A new support or load part needs a case there and in `model()`.
+- What is poured by hand while it runs is not in the scene: it lives in `world.grains` only, and goes along when the world is made
+  anew (`Grains.move`).
+- Example shapes must not look like extremist symbols (hooked or bent spokes in a circle, such as a black sun or a swastika).
+- Text is Circuit Lab's (`textLayout`, `textBlock`): keep the two the same. Annotations can be moved while things run.
 - Parts join where their ends meet (`js/build.js` says how). What an older file does must not change.
 - Things are built at the start (t = 0). A change of a value while it runs goes on from where it is; a change of shape
   goes back to the start (`shapeKey` in `js/app.js`: add a new value there when it changes the shape).

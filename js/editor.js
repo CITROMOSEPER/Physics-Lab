@@ -42,18 +42,24 @@ const norm180 = (a) => { a = ((a % 360) + 360) % 360; return +(a > 180 ? a - 360
 /** The other points a new part gets. */
 const newPoints = (type) => (TYPES[type].pts || []).map((p) => p.slice());
 const twoEnded = (p) => !p.sticker && TYPES[p.type].pts?.length === 1;
+/** Poured in by hand rather than drawn: a material, once things have begun to move. */
+const pours = (p, app) => !!p && !p.sticker && !!TYPES[p.type].fill && !app.atStart;
+/** A ground about to be turned or mirrored: from now on its solid side goes with it. */
+const settleGround = (c) => { if (c.props.turned) return; const P = pointsOf(c); if (P[0][0] > P[1][0]) setPoints(c, [P[1], P[0]]); c.props.turned = true; };
+const drawnOne = (p) => !p.sticker && !!TYPES[p.type].drawn;
 const setPoints = (c, P) => { const r = (v) => Math.round(v * 1e4) / 1e4; c.x = r(P[0][0]); c.y = r(P[0][1]); if (P.length > 1) c.q = P.slice(1).map(([x, y]) => [r(x - P[0][0]), r(y - P[0][1])]); };
 /** A rope's points for as many pulleys as it has: new ones in an arch between its ends. */
 const spread = (c) => { const e = c.q[c.q.length - 1], n = c.props.over || 0, L = Math.hypot(...e) || 1; return [...Array.from({ length: n }, (_, i) => { const t = (i + 1) / (n + 1); return [Math.round(e[0] * t * 2) / 2, Math.round((e[1] * t - Math.max(2, L * 0.4)) * 2) / 2]; }), e]; };
-const Z = { ground: 0, rail: 1, belt: 1, text: 1, ring: 2, bar: 4, spring: 5, damper: 5, rope: 5, actuator: 5, force: 6, motor: 7, twist: 7, anchor: 7, weld: 8, pin: 8, pen: 9 };
+const Z = { water: 0, oil: 0, honey: 0, sand: 0, gravel: 0, jelly: 0, ground: 0, rail: 1, belt: 1, ring: 2, bar: 4, spring: 5, damper: 5, rope: 5, actuator: 5, force: 6, spread: 6, moment: 8, tap: 7, roller: 7, clamp: 7, motor: 7, twist: 7, anchor: 7, weld: 8, pin: 8, pen: 9 };
 const zOf = (c) => Z[c.type] ?? 3;
-const ICON_POINTS = { bar: [[3.6, 0]], rail: [[4, 0]], spring: [[4.4, 0]], damper: [[4, 0]], rope: [[2, -2.6], [4, 0]], actuator: [[4.4, 0]], belt: [[3.4, 0]], force: [[3, 0]], ground: [[4.4, 0]], plate: [[3.6, 0], [1.8, -2.4]] };
+const ICON_POINTS = { bar: [[3.6, 0]], rail: [[4, 0]], spring: [[4.4, 0]], damper: [[4, 0]], rope: [[2, -2.6], [4, 0]], actuator: [[4.4, 0]], belt: [[3.4, 0]], force: [[3, 0]], ground: [[4.4, 0]], plate: [[3.6, 0], [1.8, -2.4]], shape: [[2.6, -0.4], [3.4, 1.2], [1.4, 2.4], [0.9, 1.2], [-0.8, 1.5]], spread: [[3.4, 0]], ...Object.fromEntries(['water', 'oil', 'honey', 'sand', 'gravel', 'jelly'].map((k) => [k, k === 'sand' || k === 'gravel' ? [[1.8, -2], [3.6, 0]] : [[3.2, 0], [3.2, 2.2], [0, 2.2]]])) };
+const DRAW_TOL = 0.07;                          // grid steps: how far a hand-drawn outline may be off once it is tidied
 const ICON_PROPS = { block: { w: 0.32, h: 0.22 }, wheel: { r: 0.12 }, gear: { n: 12 }, ring: { n: 16, mod: 0.03 }, rope: { over: 1 } };
 
 /** What the parts draw with: lines and shapes in the board's colours, in grid steps. */
 function makeG(ctx, C, o = {}) {
   const g = {
-    ctx, lw: o.lw || 0.09, sel: false, fg: C.fg, bg: C.bg, muted: C.muted, on: C.accent,
+    ctx, lw: o.lw || 0.09, print: !!o.print, sel: false, fg: C.fg, bg: C.bg, muted: C.muted, on: C.accent,
     get soft() { return mix(C.bg, hexToRgb(g.fg).length ? g.fg : C.fg, 0.35); },
     /** a part's colour, thinned by the board's (so what lies behind is hidden) */
     tint(name, faint) { return o.print || !TINTS[name] ? C.bg : mix(C.bg, TINTS[name], faint ? 0.16 : 0.3); },
@@ -64,6 +70,23 @@ function makeG(ctx, C, o = {}) {
     circle(x, y, r, col, fill = null) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); g.paint(col, fill); },
     roundRect(x, y, w, h, r, col, fill) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); g.paint(col, fill); },
     shape(build, col, fill = null) { ctx.beginPath(); build(ctx); g.paint(col, fill); },
+    /* Lines of text filling a box (centred at cx, cy in the part's frame), turning with the part but
+       always readable: turned upside down or mirrored, the same box reads the right way up, its
+       justification following the side the text is anchored to. */
+    textBlock(lines, cx, cy, W, H, lh, o = {}) {
+      const m = ctx.getTransform(), unit = Math.hypot(m.a, m.b);
+      let ang = Math.atan2(m.b, m.a), align = o.align || 'left';
+      if (Math.cos(ang) < -0.5 || Math.sin(ang) > 0.5) { ang += Math.PI; if (align !== 'center') align = align === 'left' ? 'right' : 'left'; }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.translate(m.a * cx + m.c * cy + m.e, m.b * cx + m.d * cy + m.f); ctx.rotate(ang);
+      ctx.font = `${o.weight || 500} ${(o.size || 1) * unit}px ${FONT}`;
+      ctx.fillStyle = o.color || g.fg;
+      ctx.textAlign = align; ctx.textBaseline = 'middle';
+      const x = align === 'left' ? -W / 2 : align === 'right' ? W / 2 : 0;
+      lines.forEach((l, i) => ctx.fillText(l, x * unit, (-H / 2 + lh * (i + 0.5)) * unit));
+      ctx.restore();
+    },
     text(str, x, y, q = {}) {
       const m = ctx.getTransform(), unit = Math.hypot(m.a, m.b);
       ctx.save();
@@ -83,17 +106,17 @@ function placeLabels(comps, size, names) {
   const all = comps.filter((c) => TYPES[c.type]);
   for (const c of all) {
     const P = pointsOf(c), b = worldBox(c);
-    if (TYPES[c.type].pts && c.type !== 'ground' && c.type !== 'plate') { for (let i = 1; i < P.length; i++) { const n = Math.ceil(dist2(P[i], P[i - 1]) / 0.3); for (let k = 0; k <= n; k++) dots.push([P[i - 1][0] + ((P[i][0] - P[i - 1][0]) * k) / n, P[i - 1][1] + ((P[i][1] - P[i - 1][1]) * k) / n, c.id]); } }
+    if (TYPES[c.type].pts && c.type !== 'ground' && c.type !== 'plate' && !TYPES[c.type].drawn) { for (let i = 1; i < P.length; i++) { const n = Math.ceil(dist2(P[i], P[i - 1]) / 0.3); for (let k = 0; k <= n; k++) dots.push([P[i - 1][0] + ((P[i][0] - P[i - 1][0]) * k) / n, P[i - 1][1] + ((P[i][1] - P[i - 1][1]) * k) / n, c.id]); } }
     else { const n = clamp(Math.ceil((b[2] - b[0]) / 0.4), 1, 30), m = clamp(Math.ceil((b[3] - b[1]) / 0.4), 1, 30); for (let i = 0; i <= n; i++) for (let k = 0; k <= m; k++) dots.push([b[0] + ((b[2] - b[0]) * i) / n, b[1] + ((b[3] - b[1]) * k) / m, c.id]); }
   }
   for (const c of all) {
     const d = TYPES[c.type];
     if (d.annotation) continue;
-    const text = [names && c.name, d.label ? d.label(c) : ''].filter(Boolean).join('  ');
+    const text = [names && c.name, d.label && !(c.props.fixed && d.body && !d.gear && c.type !== 'bar') ? d.label(c) : ''].filter(Boolean).join('  ');
     if (!text) continue;
     const b = worldBox(c), P = pointsOf(c), w = textW(text, size), h = size * 1.15, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, spots = [];
     if (d.pts && P.length === 2) {
-      const L = dist2(P[0], P[1]) || 1, nx = -(P[1][1] - P[0][1]) / L, ny = (P[1][0] - P[0][0]) / L, wide = c.type === 'ground' ? 1.5 : 0.55, off = wide + (Math.abs(nx) * w + Math.abs(ny) * h) / 2;
+      const L = dist2(P[0], P[1]) || 1, nx = -(P[1][1] - P[0][1]) / L, ny = (P[1][0] - P[0][0]) / L, wide = c.type === 'ground' ? 1.5 : c.type === 'spread' ? 1.8 : 0.55, off = wide + (Math.abs(nx) * w + Math.abs(ny) * h) / 2;
       const side = ny > 0.01 || (Math.abs(ny) <= 0.01 && nx < 0) ? -1 : 1, mx = (P[0][0] + P[1][0]) / 2, my = (P[0][1] + P[1][1]) / 2;
       for (const t of [0, 0.2, -0.2]) for (const s of [side, -side]) spots.push([mx + (P[1][0] - P[0][0]) * t + nx * off * s, my + (P[1][1] - P[0][1]) * t + ny * off * s]);
     } else {
@@ -219,6 +242,7 @@ class Editor {
     const grow = (b) => { x1 = Math.min(x1, b[0]); y1 = Math.min(y1, b[1]); x2 = Math.max(x2, b[2]); y2 = Math.max(y2, b[3]); };
     for (const o of c.components) grow(now ? this.boxNow(o) : worldBox(o));
     for (const p of c.pictures || []) grow([p.x, p.y, p.x + p.w, p.y + p.h]);
+    if (this.app.results && !now) { y1 -= 2.5; y2 += 4.5; }             // (room for the diagrams and the supports' arrows)
     return Number.isFinite(x1) ? [x1, y1, x2, y2] : null;
   }
   /** The box round a part where it is now. */
@@ -253,6 +277,7 @@ class Editor {
   ordered(list = this.app.scene.components) { return list.filter((c) => TYPES[c.type]).map((c, i) => [zOf(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((q) => q[2]); }
   onPart(c, wx, wy, tol) {
     const el = this.app.elOf(c), d = TYPES[c.type];
+    if (d.fill && !this.app.atStart) return false;            // (it has run off)
     if (!el || this.app.atStart) return d.hit(c, pointsOf(c), wx, wy, tol);
     if (el.body) { const [x, y] = toBuilt(el, wx, wy); return d.hit(c, pointsOf(c), x, y, tol); }
     return d.hit(c, nowPoints(el), wx, wy, tol);
@@ -279,11 +304,62 @@ class Editor {
     const d = TYPES[c.type], out = [];
     if (d.sized) blockCorners(c).forEach(([x, y], i) => out.push({ x, y, kind: 'corner', i }));
     if (d.type === 'wheel') { const [x, y] = spot(c, c.props.r / M, 0); out.push({ x, y, kind: 'radius' }); }
-    if (d.turns && d.type !== 'wheel') { const r = d.sized ? c.props.h / M / 2 : gearR(c); const [x, y] = spot(c, 0, -r - 26 / this.scale); const [bx, by] = spot(c, 0, -r); out.push({ x, y, bx, by, kind: 'turn' }); }
-    if (d.pts) pointsOf(c).forEach(([x, y], k) => out.push({ x, y, kind: 'end', k }));
+    if (this.ownKnob(c)) { const r = d.sized ? c.props.h / M / 2 : d.gear ? gearR(c) : d.type === 'wheel' ? c.props.r / M : 1; const [x, y] = spot(c, 0, -r - 26 / this.scale); const [bx, by] = spot(c, 0, -r); out.push({ x, y, bx, by, kind: 'turn' }); }
+    if (d.drawn) {
+      const P = pointsOf(c);
+      if (P.length <= 40) P.forEach(([px, py], k) => out.push({ x: px, y: py, kind: 'point', k }));
+    } else if (d.pts) pointsOf(c).forEach(([x, y], k) => out.push({ x, y, kind: 'end', k }));
     return out;
   }
-  theOne() { return this.sel.size === 1 && this.app.atStart ? this.app.scene.components.find((c) => this.sel.has(c.id)) || null : null; }
+  /** Does this part turn about its own middle, with a knob that turns with it? */
+  ownKnob(c) { const d = TYPES[c.type]; return !!d.turns && !d.annotation; }
+  /* Turning, as in Whiteboard: a frame round what is selected, and a knob above it that turns all of it together, about the
+     middle. With Shift, or another finger on the screen, in steps of 45°. A single block, wheel or gear has the knob on itself. */
+  turnFrame() {
+    if (this.placing || !this.sel.size) return null;
+    const d = this.drag;
+    if (d?.kind === 'turn' && d.frame) return d.frame;
+    const { comps, pics } = this.app.selectedItems(), notes = comps.every((c) => TYPES[c.type].annotation);
+    if (!comps.length || (!this.app.atStart && !(notes && !pics.length))) return null;
+    if (comps.length + pics.length === 1) { const t = TYPES[comps[0].type]; if (this.ownKnob(comps[0]) || (!t.pts && !t.annotation)) return null; }
+    const b = this.boxOfSel(comps, pics), pad = 0.3;
+    return { x: b[0] - pad, y: b[1] - pad, w: b[2] - b[0] + 2 * pad, h: b[3] - b[1] + 2 * pad, a: 0 };
+  }
+  knobOf(f) { const c = [f.x + f.w / 2, f.y + f.h / 2], at = (y) => { const [u, v] = turnBy(0, y, f.a); return [c[0] + u, c[1] + v]; }; return { c, top: at(-f.h / 2), knob: at(-f.h / 2 - 30 / this.scale) }; }
+  hitTurn(sx, sy, touch) {
+    const f = this.turnFrame();
+    if (!f) return null;
+    const [x, y] = this.toScreen(...this.knobOf(f).knob);
+    return Math.hypot(sx - x, sy - y) <= (touch ? 24 : 12) ? f : null;
+  }
+  beginTurn(d) {
+    const one = d.comp;
+    d.dx = d.dy = 0;
+    this.beginMove(d, false);
+    if (!this.drag) return;
+    d.kind = 'turn'; d.mid = one ? [one.x, one.y] : this.knobOf(d.frame).c;
+    d.a0 = (Math.atan2(d.wy - d.mid[1], d.wx - d.mid[0]) * 180) / Math.PI; d.now = 0;
+    d.rots = this.app.selectedItems().comps.filter((c) => TYPES[c.type].turns).map((c) => [c, c.rot || 0]);
+    for (const c of this.app.selectedItems().comps) if (c.type === 'ground') { settleGround(c); const o = d.pts.find((q) => q.o.c === c)?.o; if (o) o.P = pointsOf(c); }
+  }
+  /** Turned to where the pointer is. */
+  applyTurn(d, wx, wy) {
+    if (wx !== undefined) d.to = [wx, wy];
+    const r0 = d.comp ? d.rots[0][1] : 0;
+    let a = (Math.atan2(d.to[1] - d.mid[1], d.to[0] - d.mid[0]) * 180) / Math.PI - d.a0;
+    a = d.shift || d.more ? Math.round((r0 + a) / 45) * 45 - r0 : Math.round(r0 + a) - r0;
+    a = norm180(a);
+    if (a === d.now) return;
+    d.now = a;
+    const turn = ([x, y]) => { const [u, v] = turnBy(x - d.mid[0], y - d.mid[1], a); return [d.mid[0] + u, d.mid[1] + v]; }, by = new Map();
+    for (const { o, k } of d.pts) { if (!by.has(o)) by.set(o, o.P.map((p) => p.slice())); by.get(o)[k] = turn(o.P[k]); }
+    for (const [o, P] of by) setPoints(o.c, P);
+    for (const [c, r] of d.rots) c.rot = norm180(r + a);
+    for (const { p, x, y } of d.pics) { const [u, v] = turn([x + p.w / 2, y + p.h / 2]); p.x = u - p.w / 2; p.y = v - p.h / 2; }
+    if (d.frame) d.frame.a = a;
+    this.app.live(); this.app.refreshInspector(true);
+  }
+  theOne() { return this.sel.size === 1 && (this.app.atStart || TYPES[this.app.scene.components.find((c) => this.sel.has(c.id))?.type]?.annotation) ? this.app.scene.components.find((c) => this.sel.has(c.id)) || null : null; }
   hitGrip(sx, sy, touch) {
     const c = this.theOne();
     if (!c) return null;
@@ -358,6 +434,8 @@ class Editor {
       }
       if (this.tap) { this.tap.max = Math.max(this.tap.max, n); this.tap.downs.push(down); }
       const d = this.drag;
+      // Another finger while the first turns the selection: steps of 45°, until it is lifted.
+      if (d && d.kind === 'turn' && d.touch) { d.more = e.pointerId; if (this.tap) this.tap.moved = true; if (d.moved && d.to) this.applyTurn(d); return; }
       // A second finger tapping while the first drags parts: rotate them.
       if (n === 2 && d && d.kind === 'move' && d.moved && d.touch) { d.rotTap = { id: e.pointerId, t: now, x: sx, y: sy }; if (this.tap) this.tap.moved = true; return; }
       if (d && d.kind === 'pinch') return;                      // a third finger: the first two keep the pinch
@@ -394,6 +472,8 @@ class Editor {
       const p = this.placing;
       this.mouse.inside = true;
       if (p.from) { this.ghostTo(wx, wy, e.shiftKey); this.app.placeFromGhost(p.sticky); return; }       // (its second end)
+      if (pours(p, this.app)) { this.drag = { ...base, kind: 'pour', at: [wx, wy], stroke: (this.strokes = (this.strokes || 0) + 1) }; this.app.told('pour'); return; }
+      if (drawnOne(p)) { this.ghostTo(wx, wy, e.shiftKey); this.drag = { ...base, kind: 'draw' }; return; }
       this.ghostTo(wx, wy, e.shiftKey);
       this.drag = { ...base, kind: 'place' };
       if (touch || ptype === 'pen') {
@@ -415,7 +495,10 @@ class Editor {
     const hp = this.hitHandle(sx, sy, touch);
     if (hp) { this.drag = { ...base, kind: 'resize', pic: hp, x0: hp.x, y0: hp.y, w0: hp.w, h0: hp.h }; return; }
     const many = e.shiftKey || e.ctrlKey || e.metaKey;
-    const grip = !many && this.hitGrip(sx, sy, touch);
+    const grip = this.hitGrip(sx, sy, touch);
+    if (grip?.kind === 'turn') { this.drag = { ...base, kind: 'turn', comp: grip.c }; return; }
+    const frame = grip ? null : this.hitTurn(sx, sy, touch);
+    if (frame) { this.drag = { ...base, kind: 'turn', frame: { ...frame } }; return; }
     if (grip && grip.kind !== 'end') { this.drag = { ...base, kind: 'grip', grip, comp: grip.c }; return; }
     const comp = this.hitComp(wx, wy, touch);
     // An end, or a joint: dragged, it takes along everything that meets there.
@@ -434,7 +517,7 @@ class Editor {
       if (!wasSel) this.sel = new Set(ids);
       this.app.selectionChanged();
       // While it moves, dragging pulls on the part; while building, it moves it.
-      this.drag = { ...base, kind: this.app.atStart ? 'move' : 'pull', target: comp, wasSel };
+      this.drag = { ...base, kind: this.app.atStart || TYPES[comp.type].annotation ? 'move' : 'pull', target: comp, wasSel };
       if (touch) this.armHold(base, { kind: 'comp', comp });
       return;
     }
@@ -476,7 +559,7 @@ class Editor {
     const d = this.drag;
     if (!d) return;
     if (d.kind === 'pull') this.app.letGo();
-    if (d.moved && ['move', 'joint', 'grip', 'resize'].includes(d.kind)) this.app.commit();
+    if (d.moved && ['move', 'joint', 'grip', 'resize', 'turn'].includes(d.kind)) this.app.commit();
     if (d.kind === 'place' && this.placing?.from) this.placing.from = null;
     if (d.holding) Live.release();
     this.drag = null;
@@ -547,6 +630,7 @@ class Editor {
       d.moved = true;
       clearTimeout(this.holdT);
       if (d.kind === 'move') this.beginMove(d, e.altKey);
+      else if (d.kind === 'turn') { d.sel = null; this.beginTurn(d); }
       else if (d.kind === 'joint') this.beginJoint(d, e.altKey);
       else if (d.kind === 'pull') { if (!this.app.grab(d.target, d.wx, d.wy)) { this.drag = null; return; } }
       else if (!this.holdFor(d)) return;
@@ -575,8 +659,22 @@ class Editor {
       case 'laser':
         this.laserAt(e.clientX, e.clientY);
         break;
+      case 'draw': {                                // an outline, by hand (pressed and pulled along)
+        const p = this.placing;
+        if (!d.moved || !p) break;
+        p.free ||= [this.toWorld(d.sx, d.sy)];
+        const l = p.free[p.free.length - 1];
+        if (Math.hypot(wx - l[0], wy - l[1]) > Math.max(0.06, 2.5 / this.scale)) p.free.push(clampPoint(this.app.scene.board, wx, wy));
+        break;
+      }
       case 'pull':
         if (d.moved) this.app.pull(wx, wy);
+        break;
+      case 'turn':
+        if (d.moved && d.pts) { d.shift = e.shiftKey; this.applyTurn(d, wx, wy); }
+        break;
+      case 'pour':
+        d.at = [wx, wy];
         break;
       case 'move': {
         if (!d.moved) break;
@@ -633,6 +731,7 @@ class Editor {
         }
       }
       const d = this.drag;
+      if (d?.kind === 'turn' && d.more === e.pointerId) { d.more = 0; if (d.moved && d.to) this.applyTurn(d); return; }
       if (d?.rotTap && d.rotTap.id === e.pointerId) {
         if (!cancelled && now - d.rotTap.t < 400) this.rotateDuring(d);
         d.rotTap = null;
@@ -708,11 +807,25 @@ class Editor {
         this.app.placeFromGhost(p.sticky);
         return;
       }
+      case 'draw': {
+        const p = this.placing;
+        if (!p || cancelled) { if (p) p.free = null; return; }
+        if (d.moved && p.free) { const P = p.free; p.free = null; this.finishOutline(this.tidy(P)); return; }
+        // Clicked: a corner. On the first one again (or twice at one spot): that was all of them.
+        const [wx, wy] = this.toWorld(ux, uy), C = p.path ||= [], q = clampPoint(this.app.scene.board, ...this.snapPoint(wx, wy, null, e.shiftKey)), near = Math.max(0.35, 11 / this.scale), again = this.secondTap(d);
+        if (C.length > 2 && (again || Math.hypot(q[0] - C[0][0], q[1] - C[0][1]) < near)) { this.finishOutline(C); return; }
+        if (!C.length || Math.hypot(q[0] - C[C.length - 1][0], q[1] - C[C.length - 1][1]) > 0.05) C.push(q);
+        return;
+      }
       case 'pull':
         this.app.letGo();
         if (tapped) { const [wx, wy] = this.toWorld(d.sx, d.sy); this.doubleTap(d, wx, wy, d.target); }
         return;
       case 'resize': case 'grip':
+        if (d.moved) { this.app.commit(); this.app.refreshInspector(true); }
+        return;
+      case 'pour': return;
+      case 'turn':
         if (d.moved) { this.app.commit(); this.app.refreshInspector(true); }
         return;
       case 'move': case 'joint':
@@ -784,13 +897,14 @@ class Editor {
     const h = this.hitAt(wx, wy, pen);
     this.hover = h;
     this.hoverJoint = !this.placing && this.tool === 'select' ? this.hitJoint(wx, wy, pen) : null;
-    const grip = this.hitGrip(this.mouse.sx, this.mouse.sy, pen);
+    const grip = this.hitGrip(this.mouse.sx, this.mouse.sy, pen), turn = !grip && this.hitTurn(this.mouse.sx, this.mouse.sy, pen);
     let cur = 'default';
     if (this.tool === 'laser') cur = 'none';                 // the laser's dot is the pointer
-    else if (this.placing) cur = twoEnded(this.placing) ? 'crosshair' : 'default';
+    else if (this.placing) cur = twoEnded(this.placing) || drawnOne(this.placing) ? 'crosshair' : 'default';
     else if (this.tool === 'hand') cur = 'grab';
     else if (this.hitHandle(this.mouse.sx, this.mouse.sy, pen)) cur = 'nwse-resize';
-    else if (grip && grip.kind !== 'end') cur = grip.kind === 'turn' ? 'grab' : 'nwse-resize';
+    else if (grip && grip.kind !== 'end') cur = grip.kind === 'turn' ? 'grab' : grip.kind === 'point' ? 'move' : 'nwse-resize';
+    else if (turn) cur = 'grab';
     else if (this.hoverJoint) cur = 'crosshair';
     else if (h?.kind === 'comp') cur = this.app.atStart || !this.app.elOf(h.comp)?.body || this.app.elOf(h.comp).body.fixed ? 'move' : 'grab';
     else if (h?.kind === 'pic') cur = 'move';
@@ -800,8 +914,29 @@ class Editor {
   startPlacing(type) {
     this.app.setTool('select');
     this.placing = { type, x: 0, y: 0, rot: 0, q: newPoints(type), props: defaultProps(type), from: null };
-    this.cv.style.cursor = twoEnded(this.placing) ? 'crosshair' : 'default';
+    this.cv.style.cursor = twoEnded(this.placing) || drawnOne(this.placing) ? 'crosshair' : 'default';
     this.dirty = true;
+  }
+
+  /** A hand-drawn outline with only the points it needs, its ends joined. */
+  tidy(P) {
+    const n = P.length;
+    if (n > 8 && dist2(P[0], P[n - 1]) < 1e-3) P = P.slice(0, -1);
+    // (from the two spots farthest apart, so neither end of the drawn line matters)
+    let k = 0, far = 0;
+    P.forEach((p, i) => { const q = dist2(p, P[0]); if (q > far) { far = q; k = i; } });
+    let tol = DRAW_TOL, out;
+    do { out = [...simplify(P.slice(0, k + 1), tol).slice(0, -1), ...simplify([...P.slice(k), P[0]], tol).slice(0, -1)]; tol *= 1.4; } while (out.length > 80);
+    return out;
+  }
+  /** An outline is done: the part it makes. */
+  finishOutline(P) {
+    const p = this.placing;
+    p.path = p.free = null;
+    if (P.length < 3 || Math.abs(polyArea(P).a) < 0.15) { this.dirty = true; return; }      // (a line, or a dot: nothing)
+    p.x = P[0][0]; p.y = P[0][1]; p.q = P.slice(1).map(([x, y]) => [x - p.x, y - p.y]);
+    if (p.type === 'shape') p.props.m = shapeMass(P);
+    this.app.placeFromGhost(p.sticky);
   }
 
   startPlacingSticker(st) {
@@ -828,6 +963,8 @@ class Editor {
       if (p.type === 'rope') p.q = spread(p);
     } else {
       const d = TYPES[p.type];
+      if (d.annotation) { [p.x, p.y] = clampPoint(board, free ? wx : Math.round(wx), free ? wy : Math.round(wy)); this.snapTo = null; this.dirty = true; return; }
+      if (d.drawn && p.drop) { const b = boxAround([[0, 0], ...p.q]); p.x = Math.round(wx - (b[0] + b[2]) / 2); p.y = Math.round(wy - (b[1] + b[3]) / 2); this.dirty = true; return; }
       let at = d.gear ? this.snapGear(p, wx, wy, null, free) : null;
       at ||= p.drop && twoEnded(p) ? this.snapPoint(wx - p.q[p.q.length - 1][0] / 2, wy - p.q[p.q.length - 1][1] / 2, null, free) : this.snapPoint(wx, wy, null, free);
       if (d.sized && !free) at = this.snapFlush(p, at);
@@ -858,7 +995,8 @@ class Editor {
     if (this.placing) this.app.placeFromGhost(false);
   }
 
-  cancelPlacing() { this.placing = null; this.cv.style.cursor = 'default'; this.dirty = true; this.app.placingChanged?.(); }
+  /** Esc or a right click: an outline under way is dropped first, then the part. */
+  cancelPlacing() { if (this.placing?.path?.length) { this.placing.path = null; this.dirty = true; return; } this.placing = null; this.cv.style.cursor = 'default'; this.dirty = true; this.app.placingChanged?.(); }
 
   /* ---------------- snapping ----------------
      An end goes to another part's end or middle when it is near one, else onto a bar or a rail it is near,
@@ -870,7 +1008,7 @@ class Editor {
     let best = null, d = r;
     for (const c of comps) {
       if (skip?.has(c) || TYPES[c.type]?.annotation || !TYPES[c.type]) continue;
-      if (c.type === 'ground' || c.type === 'rail') continue;
+      if (c.type === 'ground' || c.type === 'rail' || TYPES[c.type].fill) continue;
       for (const [px, py] of pointsOf(c)) { const q = Math.hypot(px - x, py - y); if (q < d) { d = q; best = [px, py]; } }
     }
     if (best) { this.snapTo = best; return best.slice(); }
@@ -917,6 +1055,8 @@ class Editor {
     if (!t.type) return [Math.round(rx * 4) / 4, Math.round(ry * 4) / 4];
     if (free) { this.snapTo = null; return [Math.round(rx * 100) / 100, Math.round(ry * 100) / 100]; }
     const skip = new Set(d.pts.map((q) => q.o.c)), P = c0.o.P, alone = d.sel.size === 1;
+    if (TYPES[t.type].annotation) { this.snapTo = null; return [Math.round(P[0][0] + rx) - P[0][0], Math.round(P[0][1] + ry) - P[0][1]]; }       // (a text joins nothing: whole steps, as in Circuit Lab)
+    if (TYPES[t.type].drawn) { this.snapTo = null; return [Math.round(rx * 2) / 2, Math.round(ry * 2) / 2]; }
     if (alone && TYPES[t.type].gear) { const g = this.snapGear(t, P[0][0] + rx, P[0][1] + ry, skip); if (g) return [g[0] - P[0][0], g[1] - P[0][1]]; }
     if (alone) for (const p of P) { const s = this.snapPoint(p[0] + rx, p[1] + ry, skip); if (this.snapTo) return [s[0] - p[0], s[1] - p[1]]; }
     this.snapTo = null;
@@ -964,9 +1104,9 @@ class Editor {
     return b.length ? [Math.min(...b.map((q) => q[0])), Math.min(...b.map((q) => q[1])), Math.max(...b.map((q) => q[2])), Math.max(...b.map((q) => q[3]))] : null;
   }
   moveGrip(d, wx, wy, free) {
+    if (d.grip.kind === 'point') { const P = pointsOf(d.comp), p = this.snapPoint(wx, wy, new Set([d.comp]), free); P[d.grip.k] = p; setPoints(d.comp, P); return; }
     const c = d.comp, g = d.grip, s = (v) => (free ? Math.round(v * 100) / 100 : Math.max(0.5, Math.round(v * 2) / 2));
     if (g.kind === 'radius') c.props.r = +(s(dist2([c.x, c.y], [wx, wy])) * M).toFixed(4);
-    else if (g.kind === 'turn') { const a = (Math.atan2(wy - c.y, wx - c.x) * 180) / Math.PI + 90; c.rot = norm180(free ? Math.round(a * 10) / 10 : Math.round(a / 5) * 5); }
     else {                                          // a corner: the one across stays where it is
       const o = d.across ||= blockCorners(c)[(g.i + 2) % 4], [x, y] = turnBy(wx - o[0], wy - o[1], -(c.rot || 0)), w = s(Math.abs(x)), h = s(Math.abs(y));
       c.props.w = +(w * M).toFixed(4); c.props.h = +(h * M).toFixed(4);
@@ -1024,7 +1164,7 @@ class Editor {
     for (const c of this.app.scene.components) {
       if (Live.heldByOther(c.id)) continue;
       const el = this.app.elOf(c), P = el && !this.app.atStart ? nowPoints(el) : pointsOf(c);
-      if (whole || !TYPES[c.type].pts || c.type === 'ground' ? take(...this.boxNow(c)) : cuts(P)) this.sel.add(c.id);
+      if (whole || !TYPES[c.type].pts || c.type === 'ground' || TYPES[c.type].drawn ? take(...this.boxNow(c)) : cuts(P)) this.sel.add(c.id);
     }
     for (const p of this.app.scene.pictures || []) if (!p.locked && !Live.heldByOther(p.id) && take(p.x, p.y, p.x + p.w, p.y + p.h)) this.sel.add(p.id);
     this.sel = this.app.withGroups(this.sel);
@@ -1206,7 +1346,9 @@ class Editor {
     if (app.trails) this.drawTrails(ctx);
     for (const c of this.ordered()) this.drawPart(g, c, app.elOf(c), moving);
     this.drawJoints(g, moving);
+    if (moving && net?.world.grains) this.drawGrains(g, net.world.grains);
     if (moving && net && !this.print) this.drawArrows(g);
+    if (app.results && !moving) { g.fg = this.colors.fg; app.results.draw(this, g); }
 
     if (live) this.drawTouch(ctx, g);
     // labels (screen space)
@@ -1244,14 +1386,37 @@ class Editor {
     }
   }
   knob(ctx, x, y, r = 6) { const s = this.scale; ctx.beginPath(); ctx.arc(x, y, r / s, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = this.colors.accent; ctx.lineWidth = 1.5 / s; ctx.stroke(); }
+  /** Water, sand and the like, as they are now: each material in one go (so it is as clear where it is deep). */
+  drawGrains(g, G) {
+    const ctx = g.ctx, R = (G.s / M) * 0.5;
+    for (const [m, key] of MATTERS.entries()) {
+      const q = MATTER[key], base = g.print ? mix(g.bg, g.fg, 0.45) : q.color;
+      for (let tone = 0; tone < (q.liquid ? 1 : 3); tone++) {
+        ctx.beginPath();
+        let any = false;
+        const r = q.liquid ? R * 1.65 : q.bonds ? R * 1.35 : R * 1.06, small = r * this.scale < 1.6;
+        for (let i = 0; i < G.n; i++) {
+          if (G.mat[i] !== m || (!q.liquid && G.tone[i] !== tone)) continue;
+          const x = G.x[i] / M, y = -G.y[i] / M;
+          any = true;
+          if (small) ctx.rect(x - r, y - r, 2 * r, 2 * r); else { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); }
+        }
+        if (!any) continue;
+        ctx.globalAlpha = q.liquid ? 0.62 : 1;
+        ctx.fillStyle = q.liquid || q.bonds ? base : mix(base, tone ? (tone === 1 ? '#ffffff' : '#000000') : base, 0.16);
+        ctx.fill('nonzero'); ctx.globalAlpha = 1;
+      }
+    }
+  }
   drawPart(g, c, el, moving) {
+    if (moving && TYPES[c.type].fill) return;
     const ctx = g.ctx, d = TYPES[c.type], P0 = pointsOf(c), go = moving && el, graphed = this.app.settings.scope && !this.print && this.app.scope?.traces.find((t) => t.id === c.id);
     ctx.save();
     if (go && el.body) { const p = poseOf(el); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.translate(-p.x0, -p.y0); }
     const P = go && !el.body ? nowPoints(el) : P0;
     g.sel = this.sel.has(c.id); g.fg = g.sel ? this.colors.accent : this.colors.fg;
     if (g.sel || graphed) {
-      const b = boxOf(c, P), long = d.pts && c.type !== 'plate';
+      const b = boxOf(c, P), long = d.pts && c.type !== 'plate' && !d.drawn;
       ctx.beginPath();
       if (long) P.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
       else if (d.round || d.gear) ctx.arc(c.x, c.y, (b[2] - b[0]) / 2 + 0.3, 0, Math.PI * 2);
@@ -1314,6 +1479,17 @@ class Editor {
     }
     const one = this.theOne();
     if (one && !this.placing) for (const q of this.gripsOf(one)) { if (q.kind === 'turn') { ctx.beginPath(); ctx.moveTo(q.bx, q.by); ctx.lineTo(q.x, q.y); ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5 / s; ctx.stroke(); } this.knob(ctx, q.x, q.y); }
+    const fr = d && !['turn'].includes(d.kind) ? null : this.turnFrame();
+    if (fr) {
+      const k = this.knobOf(fr);
+      ctx.save(); ctx.translate(...k.c); ctx.rotate((fr.a * Math.PI) / 180); ctx.beginPath(); ctx.rect(-fr.w / 2, -fr.h / 2, fr.w, fr.h); ctx.restore();
+      ctx.moveTo(...k.top); ctx.lineTo(...k.knob); ctx.strokeStyle = C.accent; ctx.lineWidth = 1.25 / s; ctx.stroke();
+      this.knob(ctx, ...k.knob, 6.5);
+    }
+    if (d?.kind === 'turn' && d.moved && d.to) {      // how far it has been turned (up is more than nothing, as angles are here)
+      const t = `${-(d.comp ? d.comp.rot || 0 : d.now) || 0}°`, [x, y] = d.to;
+      ctx.save(); ctx.font = `600 ${13 / s}px ${FONT}`; const w = ctx.measureText(t).width; ctx.fillStyle = C.accent; ctx.beginPath(); ctx.roundRect(x + 14 / s, y - 28 / s, w + 12 / s, 21 / s, 7 / s); ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t, x + 20 / s, y - 17 / s); ctx.restore();
+    }
     const ring = (x, y) => { ctx.beginPath(); ctx.arc(x, y, Math.max(0.42, 10 / s), 0, Math.PI * 2); ctx.strokeStyle = C.accent; ctx.lineWidth = 2 / s; ctx.stroke(); };
     if (!d && this.hoverJoint && this.mouse.inside) ring(this.hoverJoint.x, this.hoverJoint.y);
     if ((this.placing || (d?.moved && (d.kind === 'move' || d.kind === 'joint'))) && this.snapTo) ring(...this.snapTo);
@@ -1347,6 +1523,17 @@ class Editor {
     if (p.sticker) {
       ctx.translate(p.x - p.cx, p.y - p.cy);
       for (const r of this.ordered(p.data.components || [])) { const c = this.app.accept('c', r); if (c) TYPES[c.type].draw(g, c, pointsOf(c), null); }
+    } else if (pours(p, this.app)) {
+      const [x, y] = this.drag?.kind === 'pour' ? this.drag.at : this.toWorld(this.mouse.sx, this.mouse.sy), r = this.app.brush / M, wipe = this.app.wiping;
+      ctx.globalAlpha = 0.25; g.circle(x, y, r, wipe ? g.muted : MATTER[p.type].color, wipe ? null : MATTER[p.type].color); ctx.globalAlpha = 1; if (wipe) ctx.setLineDash([0.3, 0.2]); g.circle(x, y, r, wipe ? '#ff3b30' : g.fg);
+    } else if (drawnOne(p) && !p.drop) {
+      const [mx, my] = [p.x, p.y], C = p.free || p.path;
+      if (C?.length) {
+        const all = p.free ? C : [...C, [mx, my]];
+        ctx.globalAlpha = 0.25; if (all.length > 2) { ctx.beginPath(); all.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.fillStyle = g.fg; ctx.fill(); }
+        ctx.globalAlpha = 1; g.lw *= 1.3; g.poly(all, g.fg); g.lw /= 1.3;
+        if (!p.free) { for (const [x, y] of C) g.circle(x, y, 0.13, g.fg, g.fg); if (C.length > 2) { ctx.beginPath(); ctx.arc(C[0][0], C[0][1], Math.max(0.35, 11 / this.scale), 0, Math.PI * 2); ctx.strokeStyle = g.fg; ctx.lineWidth = 2 / this.scale; ctx.stroke(); } }
+      } else g.circle(mx, my, 0.16, g.fg, g.fg);
     } else if (p.from && twoEnded(p) && dist2([0, 0], p.q[p.q.length - 1]) < 0.3) g.circle(p.x, p.y, 0.2, g.fg, g.fg);
     else TYPES[p.type].draw(g, p, pointsOf(p), null);
     ctx.restore();
@@ -1438,7 +1625,7 @@ class Editor {
     ctx.font = `500 ${size}px ${FONT}`; ctx.fillStyle = this.colors.muted; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     for (const c of app.scene.components) {
       const p = L.map.get(c.id);
-      if (!p || (!app.atStart && TYPES[c.type].builds && !names)) continue;
+      if (!p || (((!app.atStart && !names) || (app.results && c.type === 'bar')) && TYPES[c.type].builds)) continue;
       const b = app.atStart ? worldBox(c) : this.boxNow(c), [px, py] = this.toScreen((b[0] + b[2]) / 2 + p.dx, (b[1] + b[3]) / 2 + p.dy);
       ctx.fillText(tr(p.text), px, py);
     }

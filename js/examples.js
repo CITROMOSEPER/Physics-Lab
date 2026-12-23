@@ -1,7 +1,7 @@
 'use strict';
 // The examples, and the pieces the built-in stickers are made of (MADE). Everything is in grid steps (10 cm), y down.
 const MADE = {};
-const EXAMPLE_GROUPS = ['Linkages', 'Gears and belts', 'Springs and dampers', 'Swinging', 'Falling, rolling and sliding'];
+const EXAMPLE_GROUPS = ['Linkages', 'Gears and belts', 'Springs and dampers', 'Swinging', 'Falling, rolling and sliding', 'Water, sand and shapes', 'Loads on beams'];
 const EXAMPLES = [];
 
 {
@@ -13,7 +13,12 @@ const EXAMPLES = [];
   const at = (p, len, deg) => [p[0] + len * Math.cos((deg * Math.PI) / 180), p[1] - len * Math.sin((deg * Math.PI) / 180)];
   /** Where two bars of these lengths, from p and from q, meet: the left (+1) or right (−1) of the way from p to q. */
   const meet = (p, r1, q, r2, side) => { const dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy), a = (r1 * r1 - r2 * r2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, r1 * r1 - a * a)); return [p[0] + (a * dx + side * h * dy) / d, p[1] + (a * dy - side * h * dx) / d]; };
-  const add = (group, name, desc, build, more = {}) => EXAMPLES.push({ group, name, desc, build: () => ({ title: name, components: build(), ...more }) });
+  const add = (group, name, desc, build, { mode, kind, ...more } = {}) => EXAMPLES.push({ group, name, desc, mode, kind, build: () => ({ title: name, components: build(), ...more }) });
+  /** An outline from its corners, as the board has them. */
+  const poly = (type, P, props, more) => part(type, ...P[0], props || {}, { q: P.slice(1).map(([a, b]) => [a - P[0][0], b - P[0][1]]), ...more });
+  const still = (P, color = 'Grey') => poly('shape', P, { fixed: true, color });
+  const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const tank = (x, y, w, h) => still([[x - 1, y], [x, y], [x, y + h], [x + w, y + h], [x + w, y], [x + w + 1, y], [x + w + 1, y + h + 1], [x - 1, y + h + 1]]);
 
   /* ---- linkages ---- */
   /* Theo Jansen's leg. side: −1 to the left of the crank, 1 to the right. */
@@ -135,4 +140,45 @@ const EXAMPLES = [];
     const a = [-5.8, -0.36], b = [5.8, -3.64], q = [0, -2];
     return [line('ground', -12, 0, 12, 0, { e: 0 }), bar(a, b, { hits: true, e: 0, color: 'Teal', m: 1 }), part('anchor', ...q), part('wheel', -5, -1.22, { r: 0.05, m: 0.3, color: 'Red', e: 0 }, { id: 'ball' }), part('block', 5, -11, { w: 0.2, h: 0.2, m: 6, e: 0, color: 'Grey' })];
   }, { scope: { timeDiv: 0.2, traces: [{ id: 'ball', kind: 'y' }] } });
+
+  /* ---- water, sand and shapes ---- */
+  add('Water, sand and shapes', 'Water wheel', 'Water runs over the top and falls on the boards: its weight turns the wheel', () => {
+    // A drum with straight boards on it, ten of them, and a spoked wheel at its side.
+    const P = [], n = 10;
+    for (let i = 0; i < n; i++) { const a = (i * 360) / n, h = 0.22, R = (r, s) => at([0, 0], Math.hypot(r, h), a + (s * Math.atan2(h, r) * 180) / Math.PI); P.push(R(2.7, -1), R(4.5, -1), R(4.5, 1), R(2.7, 1)); }
+    return [poly('shape', P, { color: 'Orange', m: 1.5, mu: 0.2, e: 0 }, { id: 'wheel' }), part('wheel', 0, 0, { r: 0.27, kind: 'rim', m: 0.5, hits: false, color: 'Yellow' }), part('anchor', 0, 0), part('weld', 1.5, 0),
+      part('tap', -6.4, -6.9, { v: 0.7, wide: 0.12 }), still([[-6.4, -6], [-0.4, -5.3], [-0.4, -4.95], [-6.4, -5.5]]), tank(-8, 5.4, 16, 2.6)];
+  }, { scope: { timeDiv: 0.5, traces: [{ id: 'wheel', kind: 'w' }] } });
+  add('Water, sand and shapes', 'What floats?', 'All in the same water: the weight for its size decides, and a hollow boat carries a load', () => [
+    tank(0, -2, 22, 8), poly('water', rect(0, 0, 22, 6)),
+    part('block', 3, -3, { w: 0.3, h: 0.3, m: 0.27, color: 'Yellow' }), part('block', 7, -3, { w: 0.3, h: 0.3, m: 0.63, color: 'Orange' }), part('block', 10.5, -3, { w: 0.24, h: 0.24, m: 1.2, color: 'Red' }),
+    poly('shape', [[13, -3], [13.5, -3], [14.3, -1.2], [19.7, -1.2], [20.5, -3], [21, -3], [20, -0.7], [14, -0.7]], { color: 'Blue', m: 0.35, mu: 0.6, e: 0 }), part('block', 17, -2.2, { w: 0.24, h: 0.2, m: 0.4, color: 'Purple', mu: 0.6, e: 0 })]);
+  add('Water, sand and shapes', 'Hourglass', 'Sand runs through the neck and heaps up below', () => [
+    still([[-6, -9], [-5, -9], [-5, -5.5], [-0.75, -0.6], [-0.75, 0.6], [-5, 5.5], [-5, 9], [-6, 9]]), still([[6, -9], [6, 9], [5, 9], [5, 5.5], [0.75, 0.6], [0.75, -0.6], [5, -5.5], [5, -9]]), line('ground', -7, 9, 7, 9),
+    poly('sand', [[-4.8, -8], [4.8, -8], [4.8, -5.6], [0.7, -0.9], [-0.7, -0.9], [-4.8, -5.6]])]);
+  add('Water, sand and shapes', 'Oil, water and honey', 'Poured in the wrong order, they sort themselves out', () => [
+    tank(0, -6, 12, 8), poly('oil', rect(0, 0, 12, 2)), poly('water', rect(0, -2, 12, 2)), poly('honey', rect(0, -4, 12, 2))]);
+  add('Water, sand and shapes', 'Jelly on a slope', 'It slides, wobbles, holds together and springs back', () => [
+    still([[0, -4], [7, 1], [9, 1.6], [9, 4], [14, 4], [14, 6.5], [28, 6.5], [28, 8], [0, 8]]), poly('jelly', rect(1.2, -8.2, 4, 4)), part('wheel', 3, -11, { r: 0.12, m: 0.8, color: 'Blue' })]);
+  add('Water, sand and shapes', 'Marble run', 'Slopes drawn by hand. Draw some more, and let more marbles go', () => [
+    still([[-10, -9], [-9, -9.4], [-2, -7.2], [1, -7], [1, -6.5], [-2.4, -6.6], [-10, -8.3]]), still([[7, -6.4], [7, -5.4], [4, -4.2], [-2, -2.4], [-6, -2.2], [-6, -2.8], [-2.4, -3], [3.4, -5]]), still([[-10, -2.6], [-9.3, -2.6], [-8.6, 0], [-5, 1.6], [2, 2], [2, 2.6], [-5.4, 2.3], [-9.4, 0.6]]),
+    poly('shape', [[4, 5.4], [4.4, 5.4], [4.8, 8], [8.8, 8], [9.2, 5.4], [9.6, 5.4], [9.1, 8.6], [4.5, 8.6]], { color: 'Orange', m: 1, e: 0.1 }), line('ground', -11, 8.6, 13, 8.6),
+    ...[-9.2, -8.2, -7.2].map((x, i) => part('wheel', x + 0.9, -10.4 + i * 0.3, { r: 0.045, m: 0.1, e: 0.4, color: ['Red', 'Blue', 'Green'][i] }))]);
+
+  /* ---- loads on beams ---- */
+  const M_ = 'Loads on beams', beam = (x1, x2, props) => bar([x1, 0], [x2, 0], { color: 'Blue', hits: true, e: 0, ...props });
+  add(M_, 'Plank on two supports', 'Masses and a force on it: what do the supports hold, and where does it bend the most?', () => [
+    beam(0, 20), part('anchor', 0, 0), part('roller', 20, 0), part('block', 5, -1.36, { w: 0.24, h: 0.2, m: 2 }), part('block', 14, -1.86, { w: 0.3, h: 0.3, m: 5, color: 'Red' }), line('force', 9.5, 0, 9.5, 3, { F: 25 })], { mode: 'loads', kind: 'M' });
+  add(M_, 'Shelf on a wall', 'Built in at one end: the wall takes the whole moment', () => [
+    beam(0, 12), part('clamp', 0, 0), line('spread', 2, 0, 12, 0, { q1: 30, q2: 30 }), part('block', 11, -1.36, { w: 0.2, h: 0.2, m: 1.5 })], { mode: 'loads', kind: 'M' });
+  add(M_, 'Triangle load and overhang', 'Like snow against a wall. Past the support, the bar bends the other way', () => [
+    beam(0, 20), part('anchor', 0, 0), part('roller', 15, 0), line('spread', 0, 0, 15, 0, { q1: 60, q2: 0 }), line('force', 20, 0, 20, 3, { F: 15 }), part('moment', 7.5, 0, { T: 4 })], { mode: 'loads', kind: 'V' });
+  add(M_, 'Beam on three supports', 'Here the sums aren’t enough: how stiff the bar is decides what each support holds', () => [
+    beam(0, 24), part('anchor', 0, 0), part('roller', 12, 0), part('roller', 24, 0), line('spread', 0, 0, 24, 0, { q1: 20, q2: 20 }), line('force', 18, 0, 18, 3, { F: 30 })], { mode: 'loads', kind: 'M' });
+  add(M_, 'Two beams with a hinge', 'No moment passes the hinge: one hangs on the other', () => [
+    beam(0, 10), beam(10, 22, { color: 'Teal' }), part('clamp', 0, 0), part('roller', 22, 0), line('force', 16, 0, 16, 3, { F: 40 })], { mode: 'loads', kind: 'M' });
+  add(M_, 'Roof truss', 'Bars joined in triangles are only pulled (blue) or pressed (red)', () => {
+    const a = [0, 0], b = [7, 0], c = [14, 0], d = [21, 0], e = [5.25, -4], f = [10.5, -8], g = [15.75, -4], P = [[a, b], [b, c], [c, d], [a, e], [e, f], [f, g], [g, d], [e, b], [b, f], [f, c], [c, g]];
+    return [...P.map(([p, q], i) => bar(p, q, { color: i < 3 ? 'Blue' : i < 7 ? 'Orange' : 'Teal', m: 0.2 })), part('anchor', ...a), part('roller', ...d), ...[e, f, g].map((p) => line('force', p[0], p[1], p[0], p[1] + 2.5, { F: 40 }))];
+  }, { mode: 'loads', kind: 'N' });
 }

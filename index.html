@@ -30,8 +30,10 @@
 <script defer src="js/lang-data.js"></script>
 <script defer src="js/lang.js"></script>
 <script defer src="js/physics.js"></script>
+<script defer src="js/grains.js"></script>
 <script defer src="js/parts.js"></script>
 <script defer src="js/build.js"></script>
+<script defer src="js/loads.js"></script>
 <script defer src="js/files.js"></script>
 <script defer src="js/board.js"></script>
 <script defer src="js/editor.js"></script>
@@ -70,6 +72,7 @@
 <!-- Top middle: running the simulation -->
 <div class="glass bar" id="bar-sim">
   <button class="ibtn run" id="btn-run" aria-pressed="true"></button>
+  <button class="ibtn chev" id="btn-mode" title="What it does — let it move, or work out the loads" aria-label="What it does" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
   <button class="ibtn" id="btn-step" title="Single step (.)" aria-label="Single step"></button>
   <button class="ibtn" id="btn-reset" title="Back to the start (0)" aria-label="Back to the start"></button>
   <div class="fslider" id="speed" role="slider" tabindex="0" aria-label="Simulation speed" aria-valuemin="0" aria-valuemax="100"><div class="fslider-fill"></div><span class="fslider-icon" id="speed-icon"></span><output id="speed-label"></output></div>
@@ -147,6 +150,14 @@
   <button id="sel-delete">Delete</button>
 </div>
 
+<!-- What the bars carry (js/loads.js): which of it is drawn on them -->
+<div class="glass" id="res-bar" role="status">
+  <span id="res-title"></span>
+  <div class="seg" id="res-kinds" data-seg="loadkind" role="radiogroup" aria-label="Load analysis"></div>
+  <button class="sel-btn" id="res-table" title="The bar’s diagrams under each other, and what the supports hold">Diagrams</button>
+  <button class="ibtn sm" id="res-close" title="Back to motion"></button>
+</div>
+
 <!-- The graph -->
 <section id="scope" class="glass" aria-label="Graph">
   <div class="grab" id="scope-grab" title="Drag to resize"><i></i></div>
@@ -209,6 +220,9 @@
 
 <!-- The interface's language (Settings), each named in itself and in English -->
 <div class="glass menu" id="lang-menu" role="menu" data-l10n="off"></div>
+
+<!-- What the play button does -->
+<div class="glass menu" id="mode-menu" role="menu" aria-label="What it does"></div>
 
 <!-- A choice from a list (the app's own dropdowns: filled in by js/app.js) -->
 <div class="glass menu" id="pick-menu" role="listbox"></div>
@@ -302,7 +316,7 @@
     <footer class="credits">
       <p>Nemes Dániel © 2026-now</p>
       <p id="app-version">version: 2026.12.23.01.</p>
-      <p class="credit-links"><a href="https://github.com/CITROMOSEPER/Physics-Lab" target="_blank" rel="noopener">GitHub</a> · <a href="#" id="invite-link">Invite others</a> · <a href="#" id="apps-link">Other apps</a></p>
+      <p class="credit-links"><a href="https://citromoseper.github.io/Physics-Lab-site/" target="_blank" rel="noopener">Website</a> · <a href="https://citromoseper.github.io/Physics-Lab-site/privacy/" target="_blank" rel="noopener">Privacy</a> · <a href="https://github.com/CITROMOSEPER/Physics-Lab" target="_blank" rel="noopener">GitHub</a> · <a href="#" id="invite-link">Invite others</a> · <a href="#" id="apps-link">Other apps</a></p>
     </footer>
   </div>
 </div>
@@ -376,6 +390,20 @@
       <div class="g-head-actions"><button class="pill-btn" data-close>Done</button></div>
     </div>
     <div id="ex-grid" class="g-grid"></div>
+  </div>
+</div>
+
+<!-- A bar's loads and diagrams (js/loads.js) -->
+<div class="scrim" id="loads" role="dialog" aria-modal="true" aria-labelledby="ld-title">
+  <div class="sheet wide">
+    <div class="sheet-head">
+      <div class="g-title"><h2 id="ld-title">Load analysis</h2></div>
+      <div class="g-head-actions"><span id="ld-pick"></span><button class="pill-btn quiet" id="ld-csv">Save as CSV</button><button class="pill-btn" data-close>Done</button></div>
+    </div>
+    <canvas id="ld-canvas" aria-label="Diagrams"></canvas>
+    <h3>Supports</h3>
+    <div class="group"><div class="readouts" id="ld-list"></div></div>
+    <div class="group" id="ld-opts"></div>
   </div>
 </div>
 
