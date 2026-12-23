@@ -801,6 +801,8 @@ body.an-mode #btn-run[aria-pressed="false"] { background: var(--accent); color: 
 #mode-menu .mi[aria-checked="true"] .tick { visibility: visible; }
 #res-bar .seg { padding: 2px; }
 #res-bar .seg button { padding: 0 12px; white-space: nowrap; }
+#ld-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }      /* (the head stays; the rest scrolls) */
+#ld-body::-webkit-scrollbar { display: none; }
 #ld-canvas { display: block; width: 100%; height: clamp(300px, 56vh, 560px); touch-action: pan-y; }
 #ld-list { padding: 10px 14px; }
 @media (max-width: 640px) { #res-bar { max-width: calc(100vw - 16px); overflow-x: auto; } }

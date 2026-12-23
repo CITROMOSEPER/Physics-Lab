@@ -1466,6 +1466,8 @@ body.an-mode #btn-run[aria-pressed="false"] { background: var(--accent); color: 
 #mode-menu .mi[aria-checked="true"] .tick { visibility: visible; }
 #res-bar .seg { padding: 2px; }
 #res-bar .seg button { padding: 0 12px; white-space: nowrap; }
+#ld-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }      /* (the head stays; the rest scrolls) */
+#ld-body::-webkit-scrollbar { display: none; }
 #ld-canvas { display: block; width: 100%; height: clamp(300px, 56vh, 560px); touch-action: pan-y; }
 #ld-list { padding: 10px 14px; }
 @media (max-width: 640px) { #res-bar { max-width: calc(100vw - 16px); overflow-x: auto; } }
@@ -1748,7 +1750,7 @@ body.an-mode #btn-run[aria-pressed="false"] { background: var(--accent); color: 
     <!-- Credits and version. VERSION RULE (see CLAUDE.md): YYYY.MM.DD.NN, NN = that day's release count. -->
     <footer class="credits">
       <p>Nemes Dániel © 2026-now</p>
-      <p id="app-version">version: 2026.12.23.02.</p>
+      <p id="app-version">version: 2026.12.23.03.</p>
       <p class="credit-links"><a href="https://citromoseper.github.io/Physics-Lab-site/" target="_blank" rel="noopener">Website</a> · <a href="https://citromoseper.github.io/Physics-Lab-site/privacy/" target="_blank" rel="noopener">Privacy</a> · <a href="https://github.com/CITROMOSEPER/Physics-Lab" target="_blank" rel="noopener">GitHub</a> · <a href="#" id="invite-link">Invite others</a> · <a href="#" id="apps-link">Other apps</a></p>
     </footer>
   </div>
@@ -1833,10 +1835,12 @@ body.an-mode #btn-run[aria-pressed="false"] { background: var(--accent); color: 
       <div class="g-title"><h2 id="ld-title">Load analysis</h2></div>
       <div class="g-head-actions"><span id="ld-pick"></span><button class="pill-btn quiet" id="ld-csv">Save as CSV</button><button class="pill-btn" data-close>Done</button></div>
     </div>
-    <canvas id="ld-canvas" aria-label="Diagrams"></canvas>
-    <h3>Supports</h3>
-    <div class="group"><div class="readouts" id="ld-list"></div></div>
-    <div class="group" id="ld-opts"></div>
+    <div id="ld-body">
+      <canvas id="ld-canvas" aria-label="Diagrams"></canvas>
+      <h3>Supports</h3>
+      <div class="group"><div class="readouts" id="ld-list"></div></div>
+      <div class="group" id="ld-opts"></div>
+    </div>
   </div>
 </div>
 
@@ -4551,9 +4555,12 @@ class Loads {
         ctx.beginPath(); ctx.moveTo(...base[0]); for (const p of line) ctx.lineTo(...p); ctx.lineTo(...base[1]); ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.09, 1.6 / s); ctx.stroke();
       }
       ctx.save(); ctx.font = `600 ${clamp(s * 0.5, 10, 15) / s}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (const m of b.marks[kind]) {
-        const v = m[kind], h = v * k, [x, y] = X(m, h + Math.sign(h || 1) * (12 / s)), text = fmtQ(v, S.unit);
+      const said = [];                                            // (the greatest first; one that would lie on another is left out)
+      for (const m of [...b.marks[kind]].sort((p, q) => Math.abs(q[kind]) - Math.abs(p[kind]))) {
+        const v = m[kind], h = v * k, [x, y] = X(m, h + Math.sign(h || 1) * (12 / s)), text = fmtBend(v, S.unit);
         const w = ctx.measureText(text).width;
+        if (said.some((q) => Math.abs(q.x - x) < (q.w + w) / 2 + 4 / s && Math.abs(q.y - y) < 14 / s)) continue;
+        said.push({ x, y, w });
         ctx.globalAlpha = 0.85; ctx.fillStyle = g.bg; ctx.beginPath(); ctx.roundRect(x - w / 2 - 3 / s, y - 8 / s, w + 6 / s, 16 / s, 4 / s); ctx.fill(); ctx.globalAlpha = 1;
         ctx.fillStyle = col; ctx.fillText(text, x, y);
       }
@@ -4587,7 +4594,7 @@ class Loads {
     for (const q of b.q) { const m = Math.max(...b.q.flatMap((s) => [Math.abs(s.q0), Math.abs(s.q1)])) || 1, n = Math.max(2, Math.round((X(q.t1) - X(q.t0)) / 18)); for (let i = 0; i <= n; i++) { const v = q.q0 + ((q.q1 - q.q0) * i) / n, h = (20 * Math.abs(v)) / m; if (h > 5) arr(X(q.t0 + ((q.t1 - q.t0) * i) / n), y0 - 6 - h, y0 - 6, '#ff3b30'); } }
     for (const p of across) {
       const x = X(p.t);
-      if (Math.abs(p.F) > 1e-9) { const c = p.held ? '#ff9500' : '#ff3b30'; if (p.F < 0) { arr(x, y0 - 34, y0 - 6, c); txt(fmtQ(-p.F, 'N'), x, y0 - 43, c, 'center', 600); } else { arr(x, y0 + 30, y0 + 6, c); txt(fmtQ(p.F, 'N'), x + 6, y0 + 27, c, 'left', 600); } }
+      if (Math.abs(p.F) > 1e-9) { const c = p.held ? '#ff9500' : '#ff3b30'; if (p.F < 0) { arr(x, y0 - 34, y0 - 6, c); const s = fmtQ(-p.F, 'N'); ctx.font = `600 11px ${FONT}`; const w = ctx.measureText(s).width / 2; txt(s, clamp(x, w + 2, W - w - 2), y0 - 43, c, 'center', 600); } else { arr(x, y0 + 30, y0 + 6, c); const s = fmtQ(p.F, 'N'); ctx.font = `600 11px ${FONT}`; const side = x + 8 + ctx.measureText(s).width > W ? -6 : 6; txt(s, x + side, y0 + 27, c, side > 0 ? 'left' : 'right', 600); } }
       if (Math.abs(p.m) > 1e-9) txt(`${p.m > 0 ? '↺' : '↻'} ${fmtQ(Math.abs(p.m), 'N·m')}`, clamp(x, L + 20, W - 50), y0 + 16, p.held ? '#ff9500' : '#ff3b30', 'center', 600);
     }
     // Its diagrams.
@@ -4598,7 +4605,15 @@ class Loads {
       for (const p of b.at) line(X(p.t), a + 4, X(p.t), a + bh - 2, grid);
       ctx.beginPath(); ctx.moveTo(X(0), mid); for (const p of b.s) ctx.lineTo(X(p.t), mid - p[S.v] * k); ctx.lineTo(X(b.L), mid); ctx.closePath(); ctx.globalAlpha = 0.16; ctx.fillStyle = S.color; if (S.v !== 'w') ctx.fill(); ctx.globalAlpha = 1;
       ctx.beginPath(); if (S.v !== 'w') ctx.moveTo(X(0), mid); b.s.forEach((p, j) => (j || S.v !== 'w' ? ctx.lineTo(X(p.t), mid - p[S.v] * k) : ctx.moveTo(X(p.t), mid - p[S.v] * k))); if (S.v !== 'w') ctx.lineTo(X(b.L), mid); ctx.strokeStyle = S.color; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.stroke();
-      for (const p of b.marks[S.v]) { const h = p[S.v] * k; ctx.font = `600 11px ${FONT}`; const t = fmtBend(p[S.v], S.unit), w = ctx.measureText(t).width; txt(t, clamp(X(p.t), L + w / 2 + 2, W - R - w / 2), mid - h - Math.sign(h || 1) * 10, S.color, 'center', 600); }
+      // Its numbers, the greatest first: beside a jump, on the side where the value holds; one with no room is left out (the pointer tells it).
+      const said = [];
+      for (const p of [...b.marks[S.v]].sort((u, v) => Math.abs(v[S.v]) - Math.abs(u[S.v]))) {
+        const h = p[S.v] * k, n = b.s.indexOf(p), by = (q) => q && Math.abs(q.t - p.t) < 1e-9 && Math.abs(q[S.v] - p[S.v]) > 1e-9, jump = by(b.s[n - 1]) ? 1 : by(b.s[n + 1]) ? -1 : 0, t = fmtBend(p[S.v], S.unit);
+        ctx.font = `600 11px ${FONT}`;
+        const w = ctx.measureText(t).width, x = clamp(X(p.t) + jump * (w / 2 + 4), L + w / 2 + 2, W - R - w / 2), y = mid - h - Math.sign(h || 1) * 10;
+        if (said.some((q) => Math.abs(q.x - x) < (q.w + w) / 2 + 4 && Math.abs(q.y - y) < 13)) continue;
+        said.push({ x, y, w }); txt(t, x, y, S.color, 'center', 600);
+      }
     });
     for (const p of b.at) txt(fmtQ(p.t, 'm'), X(p.t), H - 12, soft, 'center', 500, 10.5);
     // The values under the pointer.
@@ -11844,6 +11859,7 @@ class App {
     $('#speed-icon').innerHTML = ICONS.gauge;
     $('#btn-run').onclick = () => this.runPressed();
     this.initLoads();
+    this.initToast();
     document.body.classList.toggle('an-mode', this.loadMode);
     this.setRunning(false);
     // The speed: scene time per second, RATE_MIN to RATE_MAX on a logarithmic slider, in round steps.
@@ -13975,10 +13991,49 @@ class App {
     const a = $('#toast-action');
     a.hidden = !action;
     if (action) { a.textContent = action; a.onclick = (e) => { e.stopPropagation(); t.classList.remove('on'); fn(); }; }
+    clearTimeout(this.toastGone); this.toastSwipe = null; t.style.transition = t.style.transform = t.style.opacity = '';
     t.classList.add('on');
-    clearTimeout(this.toastT);
-    this.toastT = setTimeout(() => t.classList.remove('on'), ms);
-    t.onclick = (e) => { if (e.target !== a) t.classList.remove('on'); };
+    this.toastAway(ms);
+  }
+  /** The message goes away by itself, this much later. */
+  toastAway(ms) { clearTimeout(this.toastT); this.toastT = setTimeout(() => $('#toast').classList.remove('on'), ms); }
+  /* A message can be put away early, as in Whiteboard: tap it, or swipe it down (it follows the finger). Its button still works. */
+  initToast() {
+    const el = $('#toast');
+    const away = (dy) => {
+      clearTimeout(this.toastT);
+      el.style.transition = 'transform 180ms ease-in, opacity 160ms ease';
+      el.style.transform = `translate(-50%, ${Math.round(dy + 48)}px)`; el.style.opacity = '0';
+      this.toastGone = setTimeout(() => { el.style.transition = 'none'; el.classList.remove('on'); el.style.transform = el.style.opacity = ''; void el.offsetWidth; el.style.transition = ''; }, 200);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('#toast-action') || !el.classList.contains('on') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      this.toastSwipe = { id: e.pointerId, y0: e.clientY, x0: e.clientX, t0: performance.now(), dy: 0, moved: false };
+      clearTimeout(this.toastT);                                       // (held: it waits)
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    el.addEventListener('pointermove', (e) => {
+      const d = this.toastSwipe;
+      if (!d || e.pointerId !== d.id) return;
+      if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+      d.moved = true;
+      const raw = e.clientY - d.y0;
+      d.dy = raw > 0 ? raw : raw / 4;                                  // up only a little, with resistance
+      el.style.transition = 'none';
+      el.style.transform = `translate(-50%, ${d.dy}px)`;
+      el.style.opacity = String(Math.max(0.2, 1 - Math.max(0, d.dy) / 120));
+    });
+    const end = (e) => {
+      const d = this.toastSwipe;
+      if (!d || e.pointerId !== d.id) return;
+      this.toastSwipe = null;
+      const sel = getSelection && String(getSelection()), fast = d.dy / Math.max(1, performance.now() - d.t0) > 0.35;
+      if (e.type === 'pointerup' && (!d.moved ? !sel : d.dy > 36 || (fast && d.dy > 12))) return away(Math.max(0, d.dy));
+      el.style.transition = ''; el.style.transform = el.style.opacity = '';  // back in place, and it goes away by itself as usual
+      if (el.classList.contains('on')) this.toastAway(2500);
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
   }
 
   /** Something went wrong: say what, and at which step, in the browser's own words. */

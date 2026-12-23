@@ -302,9 +302,12 @@ class Loads {
         ctx.beginPath(); ctx.moveTo(...base[0]); for (const p of line) ctx.lineTo(...p); ctx.lineTo(...base[1]); ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.09, 1.6 / s); ctx.stroke();
       }
       ctx.save(); ctx.font = `600 ${clamp(s * 0.5, 10, 15) / s}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (const m of b.marks[kind]) {
-        const v = m[kind], h = v * k, [x, y] = X(m, h + Math.sign(h || 1) * (12 / s)), text = fmtQ(v, S.unit);
+      const said = [];                                            // (the greatest first; one that would lie on another is left out)
+      for (const m of [...b.marks[kind]].sort((p, q) => Math.abs(q[kind]) - Math.abs(p[kind]))) {
+        const v = m[kind], h = v * k, [x, y] = X(m, h + Math.sign(h || 1) * (12 / s)), text = fmtBend(v, S.unit);
         const w = ctx.measureText(text).width;
+        if (said.some((q) => Math.abs(q.x - x) < (q.w + w) / 2 + 4 / s && Math.abs(q.y - y) < 14 / s)) continue;
+        said.push({ x, y, w });
         ctx.globalAlpha = 0.85; ctx.fillStyle = g.bg; ctx.beginPath(); ctx.roundRect(x - w / 2 - 3 / s, y - 8 / s, w + 6 / s, 16 / s, 4 / s); ctx.fill(); ctx.globalAlpha = 1;
         ctx.fillStyle = col; ctx.fillText(text, x, y);
       }
@@ -338,7 +341,7 @@ class Loads {
     for (const q of b.q) { const m = Math.max(...b.q.flatMap((s) => [Math.abs(s.q0), Math.abs(s.q1)])) || 1, n = Math.max(2, Math.round((X(q.t1) - X(q.t0)) / 18)); for (let i = 0; i <= n; i++) { const v = q.q0 + ((q.q1 - q.q0) * i) / n, h = (20 * Math.abs(v)) / m; if (h > 5) arr(X(q.t0 + ((q.t1 - q.t0) * i) / n), y0 - 6 - h, y0 - 6, '#ff3b30'); } }
     for (const p of across) {
       const x = X(p.t);
-      if (Math.abs(p.F) > 1e-9) { const c = p.held ? '#ff9500' : '#ff3b30'; if (p.F < 0) { arr(x, y0 - 34, y0 - 6, c); txt(fmtQ(-p.F, 'N'), x, y0 - 43, c, 'center', 600); } else { arr(x, y0 + 30, y0 + 6, c); txt(fmtQ(p.F, 'N'), x + 6, y0 + 27, c, 'left', 600); } }
+      if (Math.abs(p.F) > 1e-9) { const c = p.held ? '#ff9500' : '#ff3b30'; if (p.F < 0) { arr(x, y0 - 34, y0 - 6, c); const s = fmtQ(-p.F, 'N'); ctx.font = `600 11px ${FONT}`; const w = ctx.measureText(s).width / 2; txt(s, clamp(x, w + 2, W - w - 2), y0 - 43, c, 'center', 600); } else { arr(x, y0 + 30, y0 + 6, c); const s = fmtQ(p.F, 'N'); ctx.font = `600 11px ${FONT}`; const side = x + 8 + ctx.measureText(s).width > W ? -6 : 6; txt(s, x + side, y0 + 27, c, side > 0 ? 'left' : 'right', 600); } }
       if (Math.abs(p.m) > 1e-9) txt(`${p.m > 0 ? '↺' : '↻'} ${fmtQ(Math.abs(p.m), 'N·m')}`, clamp(x, L + 20, W - 50), y0 + 16, p.held ? '#ff9500' : '#ff3b30', 'center', 600);
     }
     // Its diagrams.
@@ -349,7 +352,15 @@ class Loads {
       for (const p of b.at) line(X(p.t), a + 4, X(p.t), a + bh - 2, grid);
       ctx.beginPath(); ctx.moveTo(X(0), mid); for (const p of b.s) ctx.lineTo(X(p.t), mid - p[S.v] * k); ctx.lineTo(X(b.L), mid); ctx.closePath(); ctx.globalAlpha = 0.16; ctx.fillStyle = S.color; if (S.v !== 'w') ctx.fill(); ctx.globalAlpha = 1;
       ctx.beginPath(); if (S.v !== 'w') ctx.moveTo(X(0), mid); b.s.forEach((p, j) => (j || S.v !== 'w' ? ctx.lineTo(X(p.t), mid - p[S.v] * k) : ctx.moveTo(X(p.t), mid - p[S.v] * k))); if (S.v !== 'w') ctx.lineTo(X(b.L), mid); ctx.strokeStyle = S.color; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.stroke();
-      for (const p of b.marks[S.v]) { const h = p[S.v] * k; ctx.font = `600 11px ${FONT}`; const t = fmtBend(p[S.v], S.unit), w = ctx.measureText(t).width; txt(t, clamp(X(p.t), L + w / 2 + 2, W - R - w / 2), mid - h - Math.sign(h || 1) * 10, S.color, 'center', 600); }
+      // Its numbers, the greatest first: beside a jump, on the side where the value holds; one with no room is left out (the pointer tells it).
+      const said = [];
+      for (const p of [...b.marks[S.v]].sort((u, v) => Math.abs(v[S.v]) - Math.abs(u[S.v]))) {
+        const h = p[S.v] * k, n = b.s.indexOf(p), by = (q) => q && Math.abs(q.t - p.t) < 1e-9 && Math.abs(q[S.v] - p[S.v]) > 1e-9, jump = by(b.s[n - 1]) ? 1 : by(b.s[n + 1]) ? -1 : 0, t = fmtBend(p[S.v], S.unit);
+        ctx.font = `600 11px ${FONT}`;
+        const w = ctx.measureText(t).width, x = clamp(X(p.t) + jump * (w / 2 + 4), L + w / 2 + 2, W - R - w / 2), y = mid - h - Math.sign(h || 1) * 10;
+        if (said.some((q) => Math.abs(q.x - x) < (q.w + w) / 2 + 4 && Math.abs(q.y - y) < 13)) continue;
+        said.push({ x, y, w }); txt(t, x, y, S.color, 'center', 600);
+      }
     });
     for (const p of b.at) txt(fmtQ(p.t, 'm'), X(p.t), H - 12, soft, 'center', 500, 10.5);
     // The values under the pointer.
