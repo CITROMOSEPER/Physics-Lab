@@ -35,7 +35,9 @@ plain scripts, so it opens straight from disk and can be served as it is.
   - *Waves*: interferometers, resonators, thin films, slits, pinholes and discs, laser beams as wide as they really are.
   - *Solutions*: absorption spectra, a few reactions with their colors, indicators, sugar turning light.
   - *Instruments*: screen, detector, polarimeter, spectrometer, monochromator, and a microscope that shows what its aperture allows.
-  - *Measurements*: a table written by hand or by going through a whole range, with its curve, a straight line through it, and CSV.
+  - *Measurements*: a table written by hand or by going through a whole range, with its curve, a straight line through it, what comes of it, and CSV. A
+    sheet on the board shows the curve; its window also says, step by step, how to measure it. In the examples it is done already.
+  - *Easy to line up*: parts snap to whole millimetres, onto beams, and into line with each other; with Shift, to nothing.
   - What it is worked out with, and its limits: [docs/optics.md](docs/optics.md).
 - **93 examples** (59 in optics, 14 of them exercises of a materials lab) and built-in stickers.
 - From Whiteboard and Circuit Lab: gallery and stickers in a folder of yours, sync through your own Dropbox or Google
@@ -64,7 +66,7 @@ self-contained HTML file, and the app as an installable website.
 | `js/chem.js` | Solutions: spectra, equilibria, optical rotation |
 | `js/optparts.js`, `js/optview.js`, `js/microscope.js` | The optical parts, the instruments and the light on the board |
 | `js/bench.js` | Measurements: the table, sweeps, the fitted line |
-| `js/optexamples.js` | The optics examples |
+| `js/optexamples.js`, `js/optrows.js` | The optics examples, and their measurements (written by `python tests/rows.py`) |
 | `js/files.js`, `js/share.js` | Scene files (`.physlb`, readable JSON) and share links |
 | `js/gallery.js`, `sync.js`, `p2p.js`, `live.js`, `picker.js`, `pdf.js`, `qr.js`, `io.js`, `lang.js` | From Whiteboard and Circuit Lab |
 
