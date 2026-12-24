@@ -2481,6 +2481,7 @@ class App {
       host.appendChild(tile);
     }
     this.openSheet('#examples');
+    $('#ex-kind [aria-checked="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     // Their light is worked out one after the other, what is in sight first: the window opens at once.
     const go = this.exRun = {}, next = async () => {
       if (this.exRun !== go || !late.length || !$('#examples').classList.contains('open')) return;

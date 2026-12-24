@@ -913,7 +913,13 @@ body.lab #btn-mode { display: none; }
 #confirm-list .mi small { opacity: 0.65; margin-top: 1px; }
 .burn { padding: 4px 0 6px; }
 .burn + .burn { box-shadow: inset 0 0.5px 0 var(--hairline); }
-.burn-head { padding: 0 2px 0 0; min-height: 30px; font-size: 0.8125rem; color: var(--ink-2); display: flex; align-items: center; justify-content: space-between; }
+.burn-head { padding: 0 2px 0 4px; min-height: 30px; font-size: 0.8125rem; color: var(--ink-2); display: flex; align-items: center; justify-content: space-between; }
 .burn-head .ibtn { width: 26px; height: 26px; }
-@media (max-width: 760px) { #ex-kind { overflow-x: auto; max-width: 58vw; } }
+@media (max-width: 860px) {
+  #examples .g-head-actions { display: contents; }
+  #examples .sheet-head { flex-wrap: wrap; row-gap: 10px; }
+  #examples .g-title { flex: 1; }
+  #ex-kind { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  #ex-kind button { flex: 1 0 auto; }
+}
 @media (max-width: 520px) { #sheet-kind .seg { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); } }

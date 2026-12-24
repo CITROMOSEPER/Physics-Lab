@@ -81,7 +81,7 @@
       this.start();
       for (const e of this.of('dust')) this.sow(e);
       for (const e of this.of('lagrange')) e.about = this.nearestOf(e.c.x * this.unit, -e.c.y * this.unit, this.big.filter((b) => b.main));
-      this.frameOf = this.els.get(this.settings.frame) || null; this.spinTo = this.els.get(this.settings.turn) || null;
+      const who = (v) => (v ? this.els.get(v) || [...this.els.values()].find((e) => e.c.name === v) || null : null); this.frameOf = who(this.settings.frame); this.spinTo = who(this.settings.turn);
       if (this.frameOf?.X === undefined) this.frameOf = null;
       if (this.spinTo?.X === undefined || this.spinTo === this.frameOf) this.spinTo = null;
       if (this.frameOf) { this.fx0 = this.frameOf.X; this.fy0 = this.frameOf.Y; if (this.spinTo) this.fa0 = Math.atan2(this.spinTo.Y - this.fy0, this.spinTo.X - this.fx0); }
@@ -673,6 +673,7 @@
     },
     tip: 'Seen from above the orbits. Drag a body and its path follows; what is dashed is still to come. Sizes are true, but nothing is drawn too small to see.',
     inspect(app, host, cs, set) {
+      for (const k of ['frame', 'turn']) if (cs[k] && !app.scene.components.some((c) => c.id === cs[k])) cs[k] = app.scene.components.find((c) => c.name === cs[k])?.id || '';
       const s = app.section(host, 'Space'), bodies = app.scene.components.filter((c) => MASSIVE.has(c.type) || c.type === 'craft').map((c) => ({ value: c.id, label: c.type === 'craft' ? c.name : bodyName(c) + (c.name ? ` (${c.name})` : '') }));
       app.row(s, 'A grid step is', app.dropdown(UNITS.map(([value, label]) => ({ value, label })), cs.unit, (v) => { const k = cs.unit / +v; cs.unit = +v; const r = app.lab.rangeOf(cs); cs.rate = clamp(cs.rate, ...r); if (k !== 1 && app.scene.components.length) { for (const c of app.scene.components) { c.x = +(c.x * k).toFixed(4); c.y = +(c.y * k).toFixed(4); if (c.type === 'dust') { c.props.r1 = clamp(c.props.r1 * k, 0.05, 1e4); c.props.r2 = clamp(c.props.r2 * k, 0.1, 1e4); } } } app.commit(); app.updateSpeedTitle(); app.refreshInspector(true); app.editor.fit(true); })).title = 'What is on the board stays as far apart as it is';
       app.row(s, 'Seen from', app.dropdown([{ value: '', label: 'Outside' }, ...bodies], bodies.some((b) => b.value === cs.frame) ? cs.frame : '', (v) => { if (!v || v === cs.turn) cs.turn = ''; set('frame', v); })).title = 'This body stays where it is on the board, and everything moves around it';

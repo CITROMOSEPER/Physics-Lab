@@ -42,8 +42,8 @@ with sync_playwright() as p:
     page.context.route("**/generativelanguage.googleapis.com/**", provider)
     page.goto(f"http://127.0.0.1:{server.server_port}/"); page.wait_for_function("window.app && app.novaReady")
     for name, wrong in page.evaluate("""() => {
-      const K = NovaScene.KNOWN, sets = Array.isArray(K) ? EXAMPLES.filter((e) => K.includes(e.name)).map((e) => [e.name, NovaScene.linesOf(e.build().components)]) : Object.entries(K);
-      return sets.map(([name, parts]) => { app.setScene({ components: [], settings: {} }); const reply = { actions: [{ do: 'build', parts }] }, wrong = app.novaCheck(reply); const note = app.novaAct(reply.actions); return [name, [...wrong, note, ...app.net.errors.map((e) => e.msg)].filter(Boolean)]; });
+      const K = NovaScene.KNOWN, sets = Array.isArray(K) ? EXAMPLES.filter((e) => K.includes(e.name)).map((e) => [e.name, NovaScene.linesOf(e.build().components), KINDS[exKindOf(e)].lab ? NovaScene.settingsOf(e) : null]) : Object.entries(K);
+      return sets.map(([name, parts, own]) => { app.setScene({ components: [], settings: {} }); const reply = { actions: [{ do: 'build', parts }, ...(own ? [{ do: 'scene', props: own }] : [])] }, wrong = app.novaCheck(reply); const note = app.novaAct(reply.actions); return [name, [...wrong, note, ...app.net.errors.map((e) => e.msg)].filter(Boolean)]; });
     }"""): ok(name, not wrong, wrong)
     page.evaluate("() => { app.setScene({ components: [], settings: {} }); WB.ai.set({ provider: 'gemini' }); WB.ai.setKey('gemini', 'not-a-key'); app.openNova(); }")
     answers[:] = [{"reply": "Here it is.", "actions": [{"do": "build", "parts": WRONG}]}, {"reply": "Here it is.", "actions": [{"do": "build", "parts": BUILD}, {"do": "run"}]}]

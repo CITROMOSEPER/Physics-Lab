@@ -51,9 +51,22 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
 - Things are built at the start (t = 0). A change of a value while it runs goes on from where it is; a change of shape
   goes back to the start (`shapeKey` in `js/app.js`: add a new value there when it changes the shape).
 
+## Kinds of scene
+
+- `js/kinds.js` (`KINDS`) says what the app has to know about each kind: its parts' categories, examples, file version, speeds, settings. Nothing else should ask
+  "is it optics?" for a thing that every kind has. Space, thermodynamics and fields are made with `labKind` and have a world that is a `LabWorld`.
+- A part of a newer kind says `kind: 'space'` (…); its measures get `(el, world)`; `d.inspect(app, section, c)` adds rows of its own. `advance(T)` keeps to its time budget and
+  says how far it came. A `free` kind goes on from where it is after any change: `copyState` has to take everything over that hasn't changed.
+- In a file they are `"v": 3`. What an older file does must not change.
+- After a change run `python tests/run.py space` (or `thermo`, `fields`) and `examples-space` (…): every formula there comes from a textbook or a well-known number.
+  A new effect gets a check there. What each is worked out with, and its limits, is in `docs/space-heat-fields.md`: keep it in step.
+- Space is SI inside, y up, seen from above the orbits; a spacecraft's burns are one text (`readPlan`), as in the file and for Nova.
+- Fields: `js/fieldsolve.js` knows no parts. A grid's lines go through the edges of what is drawn; check a change with the capacitances, inductances and forces of the tests.
+- The capacitor or coil saved for Circuit Lab is a file of that app: when its `capacitor` or `inductor` change there, change `CIRCUIT` in `js/fields.js`.
+
 ## Optics
 
-- A scene is mechanics or optics (`scene.kind`), for good: `kindOf` (`js/optparts.js`) says which parts belong where, `accept` refuses the others. In a file
+- A scene is of one kind (`scene.kind`), for good: `kindOf` (`js/kinds.js`) says which parts belong where, `accept` refuses the others. In a file
   it is `"kind": "optics"` with `"v": 2`, so older versions say it is too new; a mechanics scene stays version 1, without `kind`.
 - `js/optics.js` knows no parts and no board: faces, rays, paths. mm, nm, mW, y up; the board is in steps of 10 mm (`MM`), y down. Angles of
   polarization are from level, anticlockwise, seen against the light.

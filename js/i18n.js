@@ -27,7 +27,7 @@
     sBuiltIn: 'Built-in stickers', sBuiltInNoSave: 'Stickers can’t be saved into the built-in folder. Pick another folder.',
     sBuiltInNote: 'Part of the app: always here.', sSaving: 'Choose a folder for the sticker',
     sSetup: 'Choose where your stickers live. A folder named “Physics Lab stickers” is created there. Browsers do not allow selecting Documents itself: open it and choose or create a folder inside.',
-    bLinkages: 'Linkages', bGears: 'Gears and belts', bSprings: 'Springs and dampers', bVehicles: 'Vehicles', bBeams: 'Beams', bMeasure: 'Measuring',
+    bLinkages: 'Linkages', bGears: 'Gears and belts', bSprings: 'Springs and dampers', bVehicles: 'Vehicles', bBeams: 'Beams', bSpace: 'Space', bThermo: 'Thermodynamics', bFields: 'Fields', bMeasure: 'Measuring',
     syncBoardChanged: 'This scene was changed on another device.', syncCancelled: 'Sign-in cancelled.', syncClose: 'Connected. You can close this window.',
     syncConnected: 'Connected to {p}. Syncing your gallery…', syncCopyName: '{t} (other device)', syncDisconnect: 'Disconnect',
     syncDisconnected: 'Disconnected from {p}. Your scenes stay on this device and in {p}.', syncDone: 'Synced {t}',

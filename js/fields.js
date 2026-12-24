@@ -202,7 +202,7 @@
     copyState(o) {
       this.t = o.t; if (this.waves && o.waves) { const a = this.W, b = o.W; if (a.nx === b.nx && a.ny === b.ny && Math.abs(a.x0 - b.x0) < 1e-9 && Math.abs(a.y0 - b.y0) < 1e-9 && a.d === b.d) { for (const k of ['Ex', 'Ey', 'E', 'Hx', 'Hy', 'mean']) a[k] = b[k]; a.t = b.t; for (let q = 0; q < a.metal.length; q++) if (a.metal[q]) a.Ex[q] = a.Ey[q] = a.E[q] = 0; } else { this.t = 0; } } else if (this.waves) this.t = 0;
       for (const e of this.of('particle')) { const w = o.els.get(e.id); if (w && JSON.stringify([w.p, w.c.x, w.c.y]) === JSON.stringify([e.p, e.c.x, e.c.y])) e.list = w.list; else if (o.t > 0) for (const q of e.list) q.at += this.t; }
-      if (!this.waves && !o.waves && o.sameField && this.sameField === o.sameField) { this.E0 = o.E0; this.E1 = o.E1; this.B0 = o.B0; this.done = o.done; this.level = o.level; }
+      if (!this.waves && !o.waves && o.sameField && this.sameField === o.sameField) { this.E0 = o.E0; this.E1 = o.E1; this.B0 = o.B0; this.done = o.done; this.level = o.level; this.version = o.version; if (o.cache) for (const [k, v] of o.cache) if (!k.startsWith('O') && !k.startsWith('lines')) this.cache.set(k, v); for (const e of this.els.values()) { const w = o.els.get(e.id); if (w) for (const k of ['nodes', 'at', 'parts']) if (w[k]) e[k] = w[k]; } }
     }
     /** What the field that stands still depends on: when it is the same, it needn't be worked out again. */
     get sameField() { return (this.fieldKey ||= JSON.stringify([this.cut, this.deep, ...[...this.els.values()].filter((e) => !['particle', 'fprobe', 'fcut', 'floop', 'fpattern', 'zone'].includes(e.c.type)).map((e) => [e.id, e.c.x, e.c.y, e.c.q, e.c.rot, { ...e.p, color: 0 }])])); }

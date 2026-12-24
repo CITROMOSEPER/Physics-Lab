@@ -2,7 +2,8 @@
 
 Build mechanisms and watch them move, in the browser: bars, wheels, gears, springs, dampers, ropes and motors, with
 graphs of anything they do; pour water and sand on them, or work out the loads in a beam. Or set up an optical bench: lasers,
-lenses, prisms, crystals, interferometers, solutions and a microscope. [Website](https://citromoseper.github.io/Physics-Lab-site/). A sibling of [Whiteboard](https://github.com/CITROMOSEPER/Whiteboard) and
+lenses, prisms, crystals, interferometers, solutions and a microscope. Send spacecraft to the Moon, run engines round their cycles, or see the
+fields of magnets, coils and antennas. [Website](https://citromoseper.github.io/Physics-Lab-site/). A sibling of [Whiteboard](https://github.com/CITROMOSEPER/Whiteboard) and
 [Circuit Lab](https://github.com/CITROMOSEPER/Circuit-Lab), in the same look. No build step and nothing to install:
 plain scripts, so it opens straight from disk and can be served as it is.
 
@@ -28,7 +29,7 @@ plain scripts, so it opens straight from disk and can be served as it is.
 - **Graphs** of positions, speeds, forces, torques, power and energy; saved as a table (CSV) too.
 - **See the forces**: bars and springs turn blue when pulled and red when pressed; arrows for speeds and forces (Settings).
 - **The world**: gravity (Earth, Moon, Mars, Jupiter, none or your own, in any direction), air resistance, time step, speed.
-- **Optics**, as a kind of scene of its own (chosen when it is made; the two kinds of parts don't mix):
+- **Optics**, as a kind of scene of its own (chosen when it is made; the parts of different kinds don't mix):
   - *Rays* through real glass with its dispersion: lenses with their errors, achromats, mirrors, prisms, gratings, fibers.
   - *Polarization*: polarizers, wave plates, calcite and quartz, Wollaston and Glan prisms, a magneto-optic rod (TGG, flint glass) in a magnet,
     Pockels and Kerr cells, and samples under stress in their real interference colors.
@@ -39,10 +40,26 @@ plain scripts, so it opens straight from disk and can be served as it is.
     sheet on the board shows the curve; its window also says, step by step, how to measure it. In the examples it is done already.
   - *Easy to line up*: parts snap to whole millimetres, onto beams, and into line with each other; with Shift, to nothing.
   - What it is worked out with, and its limits: [docs/optics.md](docs/optics.md).
-- **93 examples** (59 in optics, 14 of them exercises of a materials lab) and built-in stickers.
+- **Space**, a kind of its own:
+  - *Gravity between everything*: the Sun, the planets and moons with their real sizes, masses and turning, black holes, and rings of thousands of grains.
+  - *Spacecraft* with planned burns (after a time, at the nearest or farthest point, at a height, when a planet is far enough ahead), and the way ahead
+    drawn while you plan. Transfers are worked out for you; while it flies, you can steer.
+  - *Rockets* that fly themselves into orbit through the air, stage by stage, or run out of fuel.
+  - *Seen from anywhere*: any body stays put, and the view can turn along with another: Lagrange points, horseshoes, geostationary satellites.
+- **Thermodynamics**, a kind of its own:
+  - *Gases* under pistons and in tanks, valves between them, with p–V and T–s diagrams; boxes of up to 600 molecules that bounce for real.
+  - *Engine cycles*: Otto, Diesel, Atkinson, Carnot, Stirling and gas turbine, also backward as refrigerators.
+  - *Heat* through layers of walls (that store it too), by contact, flowing air and radiation; water that freezes and boils; heat pumps, thermostats, the Sun.
+- **Fields**, a kind of its own:
+  - *Electric and magnetic fields* of charges, electrodes, insulators, wires, coils, magnets and iron that fills up: field lines, potential, forces,
+    capacitance and inductance, straight into the board or turned round it. A capacitor or a coil can be saved for Circuit Lab.
+  - *Flying particles*: cathode ray tubes, cyclotrons, ion traps, mass spectrometers.
+  - *Waves* with antennas, dishes, slits, lenses, waveguides and radiation patterns.
+- What these three are worked out with, and their limits: [docs/space-heat-fields.md](docs/space-heat-fields.md).
+- **225 examples** (59 in optics, 14 of them exercises of a materials lab; 39 in space, 42 in thermodynamics, 51 in fields) and built-in stickers.
 - **Nova**, the AI that knows your scene (with your own key, Settings → AI): ask about the selected parts (Ask Nova in the
   selection bar) or the whole scene (menu → Nova, Ctrl B). It sees the scene and its live values, explains, reviews, and builds
-  and changes things, as one undo step. In mechanics and in optics. What it wants to build is tried out
+  and changes things, as one undo step. In every kind of scene. What it wants to build is tried out
   off the board first, and goes back to it when it would not work. Its chats are kept in the scene's file.
 - From Whiteboard and Circuit Lab: gallery and stickers in a folder of yours, sync through your own Dropbox or Google
   Drive, share links and live boards, pictures and PDFs on the board, export to PNG, JPEG, WebP, BMP, SVG and PDF (every
@@ -71,6 +88,10 @@ self-contained HTML file, and the app as an installable website.
 | `js/optparts.js`, `js/optview.js`, `js/microscope.js` | The optical parts, the instruments and the light on the board |
 | `js/bench.js` | Measurements: the table, sweeps, the fitted line |
 | `js/optexamples.js`, `js/optrows.js` | The optics examples, and their measurements (written by `python tests/rows.py`) |
+| `js/kinds.js` | The kinds of scene: what the app has to know about each one, and what the newer ones share |
+| `js/space.js`, `js/thermo.js`, `js/fields.js` | Space, thermodynamics and fields: their parts, their world, their settings |
+| `js/fieldsolve.js` | The solvers for fields: a grid for those that stand still, steps in time for waves |
+| `js/spaceexamples.js`, `js/thermoexamples.js`, `js/fieldexamples.js` | Their examples |
 | `js/nova.js` | Nova: the AI side panel, its chats, what it sees and the changes it makes (the same file in Physics Lab and Chemistry Lab) |
 | `js/novascene.js` | What Nova knows of this app: its guide, how scenes are described and built, and trying them out |
 | `js/ai.js`, `js/richtext.js` | From Circuit Lab: AI with your own key, and Nova's text with its maths |
