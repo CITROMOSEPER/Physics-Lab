@@ -2722,8 +2722,15 @@ class App {
 
   bindKeys() {
     document.addEventListener('contextrestored', () => this.repaintAll(), true);
+    /* The menu shows its shortcuts only where there is a keyboard to press them (as Whiteboard): the device is worked with a mouse or a
+       touchpad, or a key was pressed outside a text field (an on-screen keyboard only appears inside one, so that was a real one). */
+    const sawKeyboard = () => document.documentElement.classList.add('has-kbd');
+    if (matchMedia('(pointer: fine)').matches) sawKeyboard();
     window.addEventListener('keydown', (e) => {
-      document.documentElement.classList.add('has-kbd');
+      const t = e.target, field = t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range') || t?.isContentEditable;
+      if (!field || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab' || e.key?.startsWith('Arrow')) sawKeyboard();
+    }, true);
+    window.addEventListener('keydown', (e) => {
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), ed = this.editor;
       const typing = (e.target instanceof HTMLInputElement && e.target.type !== 'range') || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT';
       if (e.key === 'Escape') {
