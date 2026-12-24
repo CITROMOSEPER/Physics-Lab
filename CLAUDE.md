@@ -61,6 +61,9 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
 - After a change run `python tests/run.py space` (or `thermo`, `fields`) and `examples-space` (…): every formula there comes from a textbook or a well-known number.
   A new effect gets a check there. What each is worked out with, and its limits, is in `docs/space-heat-fields.md`: keep it in step.
 - Space is SI inside, y up, seen from above the orbits; a spacecraft's burns are one text (`readPlan`), as in the file and for Nova.
+- Rockets: a design is one text, its parts from the top down (`Rocketry.read` in `js/rocket.js`, which only takes what it knows, within limits), as in the file, the workshop and for
+  Nova. `js/space.js` flies them, `js/flight.js` shows them and passes on the controls. After a change of an engine, a part or the guidance, every preset must still reach its orbit
+  or land (`tests/space.js`), and “Launch, then to the Moon” its Moon: its plan's angle and speed depend on the rocket.
 - Fields: `js/fieldsolve.js` knows no parts. A grid's lines go through the edges of what is drawn; check a change with the capacitances, inductances and forces of the tests.
 - The capacitor or coil saved for Circuit Lab is a file of that app: when its `capacitor` or `inductor` change there, change `CIRCUIT` in `js/fields.js`.
 

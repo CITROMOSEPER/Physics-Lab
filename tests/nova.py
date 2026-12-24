@@ -22,6 +22,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 
 BUILD, WRONG, ASK = ['A1 anchor 0,0', 'B1 bar A1 8<-60 m=0.1', 'W1 wheel B1.2 r=0.08 m=2'], ['A1 anchor 0,0', 'B1 bar A9 8<-60 shine=3'], 'Build me a pendulum'
+http.server.ThreadingHTTPServer.request_queue_size = 128       # (the page asks for some fifty files at once)
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(root)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 answers, asked = [], []
@@ -45,6 +46,9 @@ with sync_playwright() as p:
       const K = NovaScene.KNOWN, sets = Array.isArray(K) ? EXAMPLES.filter((e) => K.includes(e.name)).map((e) => [e.name, NovaScene.linesOf(e.build().components), KINDS[exKindOf(e)].lab ? NovaScene.settingsOf(e) : null]) : Object.entries(K);
       return sets.map(([name, parts, own]) => { app.setScene({ components: [], settings: {} }); const reply = { actions: [{ do: 'build', parts }, ...(own ? [{ do: 'scene', props: own }] : [])] }, wrong = app.novaCheck(reply); const note = app.novaAct(reply.actions); return [name, [...wrong, note, ...app.net.errors.map((e) => e.msg)].filter(Boolean)]; });
     }"""): ok(name, not wrong, wrong)
+    ok("a rocket of its own design, flown by hand", page.evaluate("""() => {
+      app.setScene({ components: [], settings: {} }); const r = { actions: [{ do: 'scene', props: { unit: 1e6, rate: 10 } }, { do: 'build', parts: ['P1 planet 0,0 which=earth', 'R1 rocket 0,-6.371 which=own pilot=hand design="cone d=3.7; sat m=10 d=3.4; sep; tank d=3.7 f=93; engine kind=kerovac; sep; tank d=3.7 f=396; engine kind=kero n=9; fins"'] }] };
+      const wrong = app.novaCheck(r); app.novaAct(r.actions); const e = app.world.els?.get(app.scene.components.find((c) => c.type === 'rocket')?.id); return !wrong.length && e?.veh.st.length === 3 && e.phase === 'pad' && e.p.pilot === 'hand'; }"""))
     page.evaluate("() => { app.setScene({ components: [], settings: {} }); WB.ai.set({ provider: 'gemini' }); WB.ai.setKey('gemini', 'not-a-key'); app.openNova(); }")
     answers[:] = [{"reply": "Here it is.", "actions": [{"do": "build", "parts": WRONG}]}, {"reply": "Here it is.", "actions": [{"do": "build", "parts": BUILD}, {"do": "run"}]}]
     page.fill("#nv-input", ASK); page.press("#nv-input", "Enter"); page.wait_for_function("() => !app.novaBusy")

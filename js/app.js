@@ -107,6 +107,8 @@ class App {
     this.initPanels();
     this.initTips();
     this.initModules();
+    this.flight = new Flight(this);
+    addEventListener('blur', () => { this.flight.keys.clear(); if (this.flight.el) this.flight.el.turnTo = 0; });
     this.load()
       .catch((e) => { window.__loadError = e; console.error('restoring the scene', e); })
       .then(() => requestAnimationFrame((t) => { this.last = t; this.loop(t); requestAnimationFrame(() => document.body.classList.add('ready')); }));
@@ -217,10 +219,11 @@ class App {
     if (this.novaAll) this.loadNova(data);           // (after the title: its chats belong to this scene)
     this.editor.sel.clear();
     this.editor.placing = null;
-    this.net = null; this.trails.clear(); this.meter = null; this.gotRate = 0;
+    this.net = null; this.trails.clear(); this.meter = null; this.gotRate = 0; this.editor.followed = null;
     this.kindChanged();
     this.setRunning(false);
     this.recompile();
+    this.flight?.check();
     this.scope.load(scope ?? data.scope);
     if (this.scope.traces.length && !this.settings.scope && !NARROW()) this.toggleScope(true);
     this.scope.clear();
@@ -262,6 +265,7 @@ class App {
       this.stillSince = performance.now(); document.body.classList.toggle('opt-still', !net.world.moving); } else if (!this.lab) readLoads(net);
     if (this.scope?.sync()) this.renderScopeChips();
     if (this.loadMode) this.showLoads(); else this.renderErrors();
+    if (this.flight?.id) this.flight.check();
     this.editor.dirty = true;
     this.refreshHLock?.();
   }
@@ -367,6 +371,11 @@ class App {
     this.refreshInspector(true);
     this.updateUndo();
     this.updateSelBar();
+  }
+  /** The view follows this body or spacecraft from now on (space); '' or the same again: it stays where it is. */
+  track(id, on = this.scene.settings.follow !== id) {
+    const s = this.scene.settings; if (this.scene.kind !== 'space') return; s.follow = on ? id : ''; this.editor.followed = null; if (on) this.editor.centre(id);
+    this.autosave(); this.refreshInspector(true); this.updateSelBar(); this.editor.dirty = true;
   }
   /** Mechanics or optics: the parts to choose from, the bars and the parameters are the kind's own. */
   setKind(kind) { kind = kindKey(kind); if (kind === this.scene.kind) return; this.scene.kind = kind; this.scene.settings = sceneSettings(KINDS[kind].lab ? {} : { ...this.scene.settings, rate: 1 }, kind); this.net = null; this.trails.clear(); this.kindChanged(); }
@@ -889,6 +898,7 @@ class App {
     b.setAttribute('aria-label', on ? 'Pause' : 'Run');
     b.setAttribute('aria-pressed', String(!!on));
     if (this.loadMode) { b.innerHTML = MODES[1].icon; b.title = 'Diagrams (Space)'; b.setAttribute('aria-label', 'Diagrams'); }
+    if (this.flight?.id) this.flight.show();
     if (this.editor) { this.editor.hoverJoint = null; this.editor.dirty = true; }
   }
 
@@ -1803,6 +1813,7 @@ class App {
     set('#sel-copy', 'copy', 'Copy', () => this.copy());
     set('#sel-duplicate', 'copy', 'Duplicate', () => this.duplicate());
     set('#sel-sticker', 'sticker', 'Save as sticker', () => this.saveSelectionAsSticker());
+    $('#sel-follow').onclick = () => { const c = this.selectedItems().comps[0]; if (c) this.track(c.id); };
     icon('#sel-ai', 'spark', () => { const { refs } = this.novaRefs(); this.openNova({ about: this.selectedItems().comps.map((c) => refs.get(c)) }); });
     $('#sel-delete').onclick = () => this.deleteSelection();
   }
@@ -1816,6 +1827,7 @@ class App {
     const still = !comps.length || (comps.length === 1 && !TYPES[comps[0].type].turns && !TYPES[comps[0].type].pts);
     $('#sel-rotate').hidden = $('#sel-rotl').hidden = $('#sel-flip').hidden = $('#sel-flipv').hidden = still;
     $('#sel-sticker').hidden = $('#sel-ai').hidden = !comps.length;
+    const goes = this.scene.kind === 'space' && n === 1 && comps.length && !['dust', 'lagrange', 'text'].includes(comps[0].type); $('#sel-follow').hidden = !goes; if (goes) { const on = this.scene.settings.follow === comps[0].id; $('#sel-follow').textContent = on ? 'Stop following' : 'Follow'; }
     $('#sel-group').hidden = this.selectedUnits() < 2;
     $('#sel-ungroup').hidden = !this.selectedGroups().size;
     if (n > 1 && this.selectedUnits() === 1) $('#sel-count').textContent = 'Group';
@@ -2116,6 +2128,7 @@ class App {
     const ng = $('#n-grains'), n = this.world?.grains?.n;
     if (ng && n !== undefined && !ng.textContent.startsWith(n + ' ') && ng.textContent !== String(n)) ng.textContent = ng.textContent.replace(/^\d+/, n);
     const lr = this.liveRows;
+    this.flight?.update();
     if (!lr || !this.settings.inspector) return;
     lr.read().forEach((v, i) => { const b = lr.box.children[i]?.querySelector('b'); if (b && b.textContent !== v) b.textContent = v; });
   }
@@ -2498,7 +2511,8 @@ class App {
     if (ex.kind) { this.settings.loadKind = ex.kind; this.renderLoadBar(); }
     if (this.settings.scope !== !!this.scope.traces.length && !NARROW()) this.toggleScope(!!this.scope.traces.length);     // (the graph, for those that have something on it)
     this.setRunning(exKindOf(ex) === 'mechanics' || (!!this.world.moving && !ex.still));
-    requestAnimationFrame(() => this.editor.fit(true));
+    requestAnimationFrame(() => { this.editor.fit(true); if (ex.view && this.scene.settings.follow) this.editor.centre(this.scene.settings.follow, ex.view); if (ex.flight) { this.flight.open(ex.flight, { run: ex.start !== false }); this.flight.wait = ex.watch || null; } });
+    if (ex.flight && ex.start === false) this.setRunning(false);
     this.toast(ex.name, 'Undo', () => this.undo(), 6000);
   }
 
@@ -2982,6 +2996,7 @@ class App {
         return;
       }
       if (typing) return;
+      if (this.flight?.key(e, true)) { e.preventDefault(); return; }
       const open = this.sheetOpen();
       if (mod) {
         if (k === 'a' && !open) { e.preventDefault(); this.selectAll(); return; }
@@ -3020,6 +3035,7 @@ class App {
       const place = (type) => this.startPlacing(type, true);
       const opt = this.optics && { b: 'splitter', p: 'polarizer', w: 'wave', k: 'crystal', a: 'screen', n: 'lens', c: 'cuvette', d: 'detector', q: 'laser' }[k];
       if (opt) { place(opt); return; }
+      if (k === 'y' && this.scene.kind === 'space') { const c = this.selectedItems().comps[0]; if (c || this.scene.settings.follow) this.track(c?.id || this.scene.settings.follow); return; }
       if (this.lab && !'vhltsrgmfio'.includes(k)) { if (this.lab.keys[k]) place(this.lab.keys[k]); return; }
       if (this.optics && k === 'e') { this.openBench(); return; }
       switch (k) {
@@ -3044,6 +3060,7 @@ class App {
     });
     for (const kind of ['keydown', 'keyup']) window.addEventListener(kind, (e) => { const d = this.editor.drag; if (e.key === 'Shift' && d?.kind === 'turn' && d.to) { d.shift = kind === 'keydown'; this.editor.applyTurn(d); } });
     window.addEventListener('keyup', (e) => {
+      if (this.flight?.key(e, false)) return;
       if (e.code !== 'Space') return;
       const ed = this.editor;
       if (!ed.spaceDown) return;

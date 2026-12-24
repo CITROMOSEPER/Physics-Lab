@@ -50,7 +50,7 @@ const drawnOne = (p) => !p.sticker && !!TYPES[p.type].drawn;
 const setPoints = (c, P) => { const r = (v) => Math.round(v * 1e4) / 1e4; c.x = r(P[0][0]); c.y = r(P[0][1]); if (P.length > 1) c.q = P.slice(1).map(([x, y]) => [r(x - P[0][0]), r(y - P[0][1])]); };
 /** A rope's points for as many pulleys as it has: new ones in an arch between its ends. */
 const spread = (c) => { const e = c.q[c.q.length - 1], n = c.props.over || 0, L = Math.hypot(...e) || 1; return [...Array.from({ length: n }, (_, i) => { const t = (i + 1) / (n + 1); return [Math.round(e[0] * t * 2) / 2, Math.round((e[1] * t - Math.max(2, L * 0.4)) * 2) / 2]; }), e]; };
-const Z = { water: 0, oil: 0, honey: 0, sand: 0, gravel: 0, jelly: 0, ground: 0, rail: 1, belt: 1, ring: 2, bar: 4, spring: 5, damper: 5, rope: 5, actuator: 5, force: 6, spread: 6, moment: 8, tap: 7, roller: 7, clamp: 7, motor: 7, twist: 7, anchor: 7, weld: 8, pin: 8, pen: 9 };
+const Z = { lagrange: -1, dust: 0, water: 0, oil: 0, honey: 0, sand: 0, gravel: 0, jelly: 0, ground: 0, rail: 1, belt: 1, ring: 2, bar: 4, spring: 5, damper: 5, rope: 5, actuator: 5, force: 6, spread: 6, moment: 8, tap: 7, roller: 7, clamp: 7, motor: 7, twist: 7, anchor: 7, weld: 8, pin: 8, pen: 9 };
 const zOf = (c) => Z[c.type] ?? 3;
 const ICON_POINTS = { bar: [[3.6, 0]], rail: [[4, 0]], spring: [[4.4, 0]], damper: [[4, 0]], rope: [[2, -2.6], [4, 0]], actuator: [[4.4, 0]], belt: [[3.4, 0]], force: [[3, 0]], ground: [[4.4, 0]], plate: [[3.6, 0], [1.8, -2.4]], shape: [[2.6, -0.4], [3.4, 1.2], [1.4, 2.4], [0.9, 1.2], [-0.8, 1.5]], spread: [[3.4, 0]], ...Object.fromEntries(['water', 'oil', 'honey', 'sand', 'gravel', 'jelly'].map((k) => [k, k === 'sand' || k === 'gravel' ? [[1.8, -2], [3.6, 0]] : [[3.2, 0], [3.2, 2.2], [0, 2.2]]])) };
 const DRAW_TOL = 0.07;                          // grid steps: how far a hand-drawn outline may be off once it is tidied
@@ -424,6 +424,7 @@ class Editor {
     const [sx, sy] = this.local(e);
     const now = performance.now();
     this.app.closeMenus();
+    if (this.app.flight?.on) { this.near = { ...this.near, [e.pointerId]: [sx, sy] }; return; }              // (beside a rocket there is nothing to take hold of: two fingers zoom)
     this.inertia = null; this.viewAnim = null;
     if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
     try { this.cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -617,6 +618,7 @@ class Editor {
 
   onMove(e) {
     const [sx, sy] = this.local(e);
+    if (this.app.flight?.on) { const T = this.near || {}, k = Object.keys(T); if (T[e.pointerId]) { const o = k.find((q) => q !== String(e.pointerId)); if (o) { const d = Math.hypot(T[o][0] - T[e.pointerId][0], T[o][1] - T[e.pointerId][1]), n = Math.hypot(T[o][0] - sx, T[o][1] - sy); if (d > 10) this.app.flight.zoom(n / d); } T[e.pointerId] = [sx, sy]; } return; }
     if (e.pointerType === 'touch') {
       const t = this.touches.get(e.pointerId);
       if (!t) return;
@@ -727,6 +729,7 @@ class Editor {
   }
 
   onUp(e, cancelled) {
+    if (this.near) { delete this.near[e.pointerId]; if (this.app.flight?.on) return; }
     const now = performance.now();
     if (e.pointerType === 'pen') { this.penDown = false; this.lastPen = now; }
     if (e.pointerType === 'touch') {
@@ -890,6 +893,7 @@ class Editor {
 
   onWheel(e) {
     e.preventDefault();
+    if (this.app.flight?.on) { this.app.flight.zoom(Math.exp(-(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY) * (e.ctrlKey && Math.abs(e.deltaY) < 50 ? 0.01 : 0.0015))); return; }
     this.inertia = null; this.viewAnim = null;
     this.app.closeMenus();
     const [sx, sy] = this.local(e);
@@ -1223,6 +1227,7 @@ class Editor {
 
   frame(dt) {
     let anim = false;
+    this.follow();
     this.holdSheetCentre();
     if (this.viewAnim) {
       const a = this.viewAnim;
@@ -1248,8 +1253,18 @@ class Editor {
     if (anim || this.app.running || this.dirty) { this.dirty = false; this.render(dt); }
   }
 
+  /** The view goes along with what is followed (space), as far beside it as it is moved by hand. */
+  follow() {
+    const id = this.app.lab && this.app.scene.settings.follow, e = id ? this.app.world?.els.get(id) : null; if (!e || !e.P[0]) { this.followed = null; return; }
+    const [x, y] = e.P[0], l = this.followed; this.followed = { id, x, y }; if (!l || l.id !== id || (l.x === x && l.y === y)) return;
+    const s = this.scale, dx = (l.x - x) * s, dy = (l.y - y) * s; this.ox += dx; this.oy += dy; this.dirty = true;
+    if (this.viewAnim) { const a = this.viewAnim, k = a.s.target / s; a.x.value += dx; a.y.value += dy; a.x.target += dx * k; a.y.target += dy * k; }
+  }
+  /** Something in the middle of the view, with so many grid steps to each side of it. */
+  centre(id, steps, animate = true) { const e = this.app.world?.els.get(id); if (!e) return; const [x, y] = e.P[0], n = this.app.insets(), w = this.W - n.left - n.right, h = this.H - n.top - n.bottom, s = steps ? clamp(Math.min(w, h) / 2 / steps, MIN_SCALE, MAX_SCALE) : this.scale; this.animateTo(s, n.left + w / 2 - x * s, n.top + h / 2 - y * s, animate); }
   render() {
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.app.flight?.on) { this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.app.flight.render(this.ctx, this.W, this.H); if (this.app.flight.on) { this.drawPointers(performance.now()); return; } }
     const back = this.shiftPeerMoves();
     try { this.renderScene(this.ctx, { dpr: this.dpr, W: this.W, H: this.H, live: true }); }
     finally { for (const [o, was] of back.reverse()) Object.assign(o, was); }

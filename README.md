@@ -44,8 +44,11 @@ plain scripts, so it opens straight from disk and can be served as it is.
   - *Gravity between everything*: the Sun, the planets and moons with their real sizes, masses and turning, black holes, and rings of thousands of grains.
   - *Spacecraft* with planned burns (after a time, at the nearest or farthest point, at a height, when a planet is far enough ahead), and the way ahead
     drawn while you plan. Transfers are worked out for you; while it flies, you can steer.
-  - *Rockets* that fly themselves into orbit through the air, stage by stage, or run out of fuel.
-  - *Seen from anywhere*: any body stays put, and the view can turn along with another: Lagrange points, horseshoes, geostationary satellites.
+  - *Rockets* put together in a workshop from tanks, engines, separators, boosters, capsules, parachutes, heat shields and landing legs, with what each stage can do.
+    They fly themselves into orbit, to the Moon or down to a landing, or you fly them: turn, throttle, separate the stages, from beside the rocket or on the map.
+    Dropped stages fall, burn up or land again.
+  - *Follow* any body or spacecraft, and the view stays with it.
+  - *Seen from anywhere*: any body stays put, and the view can turn along with another: Lagrange points (with the landscape that makes them), horseshoes, geostationary satellites.
 - **Thermodynamics**, a kind of its own:
   - *Gases* under pistons and in tanks, valves between them, with p–V and T–s diagrams; boxes of up to 600 molecules that bounce for real.
   - *Engine cycles*: Otto, Diesel, Atkinson, Carnot, Stirling and gas turbine, also backward as refrigerators.
@@ -56,7 +59,7 @@ plain scripts, so it opens straight from disk and can be served as it is.
   - *Flying particles*: cathode ray tubes, cyclotrons, ion traps, mass spectrometers.
   - *Waves* with antennas, dishes, slits, lenses, waveguides and radiation patterns.
 - What these three are worked out with, and their limits: [docs/space-heat-fields.md](docs/space-heat-fields.md).
-- **225 examples** (59 in optics, 14 of them exercises of a materials lab; 39 in space, 42 in thermodynamics, 51 in fields) and built-in stickers.
+- **235 examples** (59 in optics, 14 of them exercises of a materials lab; 49 in space, 42 in thermodynamics, 51 in fields) and built-in stickers.
 - **Nova**, the AI that knows your scene (with your own key, Settings → AI): ask about the selected parts (Ask Nova in the
   selection bar) or the whole scene (menu → Nova, Ctrl B). It sees the scene and its live values, explains, reviews, and builds
   and changes things, as one undo step. In every kind of scene. What it wants to build is tried out
@@ -90,6 +93,7 @@ self-contained HTML file, and the app as an installable website.
 | `js/optexamples.js`, `js/optrows.js` | The optics examples, and their measurements (written by `python tests/rows.py`) |
 | `js/kinds.js` | The kinds of scene: what the app has to know about each one, and what the newer ones share |
 | `js/space.js`, `js/thermo.js`, `js/fields.js` | Space, thermodynamics and fields: their parts, their world, their settings |
+| `js/rocket.js`, `js/flight.js` | Rockets: their parts, stages and drawing; the view from beside one, its controls and the workshop |
 | `js/fieldsolve.js` | The solvers for fields: a grid for those that stand still, steps in time for waves |
 | `js/spaceexamples.js`, `js/thermoexamples.js`, `js/fieldexamples.js` | Their examples |
 | `js/nova.js` | Nova: the AI side panel, its chats, what it sees and the changes it makes (the same file in Physics Lab and Chemistry Lab) |

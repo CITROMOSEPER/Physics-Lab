@@ -40,6 +40,7 @@
 <script defer src="js/optview.js"></script>
 <script defer src="js/microscope.js"></script>
 <script defer src="js/kinds.js"></script>
+<script defer src="js/rocket.js"></script>
 <script defer src="js/space.js"></script>
 <script defer src="js/thermo.js"></script>
 <script defer src="js/fieldsolve.js"></script>
@@ -48,6 +49,7 @@
 <script defer src="js/board.js"></script>
 <script defer src="js/editor.js"></script>
 <script defer src="js/graph.js"></script>
+<script defer src="js/flight.js"></script>
 <script defer src="js/icons.js"></script>
 <script defer src="js/examples.js"></script>
 <script defer src="js/optrows.js"></script>
@@ -118,6 +120,9 @@
   <span class="sep"></span>
   <button class="tbtn" id="btn-zoom" aria-label="Zoom" aria-haspopup="menu" aria-expanded="false">100%</button>
 </div>
+
+<!-- A rocket in flight (js/flight.js) -->
+<div class="glass" id="flight-hud" hidden></div>
 
 <!-- Left: the parameters of what is selected, or of the scene -->
 <aside class="glass" id="inspector" aria-label="Parameters">
@@ -192,6 +197,7 @@
   <button class="sel-btn" id="sel-copy" title="Copy (Ctrl C)"></button>
   <button class="sel-btn" id="sel-duplicate" title="Duplicate (Ctrl D)"></button>
   <button class="sel-btn" id="sel-sticker" title="Save as sticker"></button>
+  <button class="sel-btn" id="sel-follow" title="The view goes along with it (Y)" hidden></button>
   <button class="sel-btn icon" id="sel-ai" title="Ask Nova — about what is selected (Ctrl B)" aria-label="Ask Nova"></button>
   <button id="sel-delete">Delete</button>
 </div>
@@ -510,6 +516,21 @@
       <h3>Supports</h3>
       <div class="group"><div class="readouts" id="ld-list"></div></div>
       <div class="group" id="ld-opts"></div>
+    </div>
+  </div>
+</div>
+
+<!-- The rocket workshop (js/flight.js) -->
+<div class="scrim" id="workshop" role="dialog" aria-modal="true" aria-labelledby="ws-title">
+  <div class="sheet wide">
+    <div class="sheet-head">
+      <div class="g-title"><h2 id="ws-title">Rocket workshop</h2></div>
+      <div class="g-head-actions"><span id="ws-pick"></span><button class="pill-btn quiet" id="ws-fly">Fly it</button><button class="pill-btn" data-close>Done</button></div>
+    </div>
+    <div id="ws-body">
+      <div id="ws-parts"></div>
+      <canvas id="ws-canvas" aria-label="The rocket"></canvas>
+      <div id="ws-side"><div id="ws-values"></div><h3>What it can do</h3><div class="group" id="ws-stages"></div><div id="ws-notes"></div></div>
     </div>
   </div>
 </div>

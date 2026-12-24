@@ -8,8 +8,17 @@
 - **Bodies** have their real masses, mean radii and turning times (NASA's planetary fact sheets, rounded). One that starts "in orbit" goes round whatever rules where it is
   (the smallest sphere of influence), and round the middle of all that lies well inside its orbit.
 - **Air** gets thinner exponentially (one scale height for each planet), so above some 100 km it is only roughly right.
-- **Rockets** steer themselves: up and over through the air, then so that they reach their height just as they are fast enough. Their numbers are public ones, rounded; the
-  first stage's specific impulse lies between the ground's and the vacuum's.
+- **Rockets** are made of parts with masses, thrusts and specific impulses like those of real ones, rounded; thrust and impulse go from the ground's to the vacuum's with the air's
+  pressure. A tank's length follows from its fuel. Left to themselves they go up and over through the air, then steer so that they reach their height just as they are fast enough.
+- **Stages** drop off with the speed they have and go on by themselves: they fall, burn up, or, with legs and fuel kept, land.
+- **The air's resistance** depends on the width, the nose and how far the rocket points away from its way. It doesn't push sideways (no lift), and nothing breaks from bending.
+- **Heat** when coming back follows Sutton and Graves (the root of the density times the cube of the speed). A heat shield that goes first takes 25 times as much as a bare stage;
+  whatever gets more than it can take for some 8 seconds, burns up.
+- **Landing** goes well upright and below 9 m/s on legs, 14 m/s under a parachute, 7 m/s for a bare capsule and 3 m/s otherwise. The ground is smooth.
+- **Turning** is a simple hand on the wheel: a rocket turns as fast as its engine or capsule plausibly could, without fuel for it.
+- **Holding a place** (L1 and the like) is a gentle control that pulls the craft back to its place between the two bodies; the push it takes can be measured. Its fuel isn't counted.
+- **The Lagrange landscape** is the pull of both bodies together with the swing of turning along (the effective potential), for a round orbit. It has no hills to rest on: things stay
+  near L4 and L5 because their way bends as they move (the Coriolis force).
 - **Einstein's correction** is the first step from Newton's gravity to general relativity around a heavy body. It gives Mercury's 43 seconds of arc in a century. Very near a
   black hole it is only a hint of the truth, and speeds are not kept below that of light.
 - **Dust** is up to 4000 grains with their own orbits (leapfrog). They don't pull or bump into each other.
