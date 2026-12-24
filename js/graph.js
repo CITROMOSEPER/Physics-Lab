@@ -41,7 +41,7 @@ class Scope {
   load(s) {
     this.traces = [];
     if (!s || typeof s !== 'object') return;
-    if (Number.isFinite(s.timeDiv) && s.timeDiv > 0) this.timeDiv = clamp(s.timeDiv, 1e-3, 30);
+    if (Number.isFinite(s.timeDiv) && s.timeDiv > 0) this.timeDiv = this.app.lab ? clamp(s.timeDiv, this.app.lab.divs[0], this.app.lab.divs[this.app.lab.divs.length - 1]) : clamp(s.timeDiv, 1e-3, 30);
     this.split = !!s.split;
     this.app.showScopeSplit?.();
     const dd = document.getElementById('scope-tdiv');
@@ -50,7 +50,7 @@ class Scope {
   }
   /** What a trace shows: its definition (js/parts.js, measures), or null when there is no such thing. */
   measureOf(t) {
-    if (t.id === '_world') return this.app.optics ? null : WORLD_MEASURES.find((m) => m.key === t.kind) || null;
+    if (t.id === '_world') return this.app.scene.kind !== 'mechanics' ? null : WORLD_MEASURES.find((m) => m.key === t.kind) || null;
     const c = this.app.net?.els.get(t.id)?.c;
     return (c && TYPES[c.type].measures?.find((m) => m.key === t.kind)) || null;
   }
@@ -75,7 +75,7 @@ class Scope {
     if (time - this.lastT < (this.timeDiv * 10) / (this.cap * 0.45) - 1e-12) return;
     this.lastT = time;
     // (forces in the bars and joints are read off when they are asked for: here, for this moment)
-    if (!this.app.optics && this.traces.some((t) => ['N', 'F', 'T'].includes(t.kind))) readLoads(this.app.net);
+    if (this.app.scene.kind === 'mechanics' && this.traces.some((t) => ['N', 'F', 'T'].includes(t.kind))) readLoads(this.app.net);
     let e = null;
     const energy = () => (e ||= this.app.world.energy()), i = this.head;
     this.t[i] = time;
@@ -121,8 +121,8 @@ class Scope {
     if (!split) for (let i = 0; i <= 8; i++) { const y = Math.round(T + (ph * i) / 8) + 0.5; ctx.moveTo(L, y); ctx.lineTo(L + pw, y); }
     ctx.stroke();
     ctx.font = `500 10.5px ${SCOPE_FONT}`; ctx.fillStyle = ink; ctx.textBaseline = 'top';
-    ctx.textAlign = 'left'; ctx.fillText(fmtTime(t0), L, T + ph + 5);
-    ctx.textAlign = 'right'; ctx.fillText(`${fmtSI(this.timeDiv, 's')}/div`, L + pw, T + ph + 5);
+    ctx.textAlign = 'left'; ctx.fillText((this.app.lab?.time || fmtTime)(t0), L, T + ph + 5);
+    ctx.textAlign = 'right'; ctx.fillText(`${this.app.lab ? this.app.lab.div(this.timeDiv) : fmtSI(this.timeDiv, 's')}/div`, L + pw, T + ph + 5);
     if (!this.traces.length) {
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `500 13px ${SCOPE_FONT}`;
       ctx.fillText('Select a part and press the wave beside one of its live values', L + pw / 2, T + ph / 2);
@@ -180,7 +180,7 @@ class Scope {
       ctx.strokeStyle = ink; ctx.globalAlpha = 0.5;
       ctx.beginPath(); ctx.moveTo(x + 0.5, T); ctx.lineTo(x + 0.5, T + ph); ctx.stroke();
       ctx.globalAlpha = 1;
-      const lines = [[fmtTime(this.t[best]), ink1], ...this.traces.map((tr) => [`${this.labelOf(tr)}: ${fmtQ(tr.data[best], this.unitOf(tr))}`, tr.color])];
+      const lines = [[(this.app.lab?.time || fmtTime)(this.t[best]), ink1], ...this.traces.map((tr) => [`${this.labelOf(tr)}: ${fmtQ(tr.data[best], this.unitOf(tr))}`, tr.color])];
       ctx.font = `500 11px ${SCOPE_FONT}`;
       const w = Math.max(...lines.map((l) => ctx.measureText(l[0]).width)) + 14, bx = x + w + 12 > L + pw ? x - w - 8 : x + 8;
       ctx.fillStyle = v('--tip');

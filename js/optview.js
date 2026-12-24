@@ -113,12 +113,14 @@ function imageOf(r, g) {
 
 /** What a part shows on the board: at an offset from it that can be dragged. */
 const CARD = (size) => [{ key: 'show', label: 'Show it on the board', type: 'bool', def: true }, { key: 'cs', label: 'Its size', type: 'range', def: size, min: 4, max: 40, step: 0.5, when: (p) => p.show }, { key: 'cx', def: 0, hidden: true }, { key: 'cy', def: 0, hidden: true }];
+/** The box of a part itself, without its card. */
+const coreBox = (c) => (TYPES[c.type].core ? TYPES[c.type].core(c, pointsOf(c)) : boxAround(optCorners(c)));
 /** [x, y, w, h] of a card on the board, or null. */
 function cardBox(c) {
   const d = TYPES[c.type], p = c.props;
   if (d.sheet) { const [w, h] = d.cardSize(p); return [c.x - w / 2, c.y - h / 2, w, h]; }
   if (!d.card || !p.show) return null;
-  const [w, h] = d.cardSize(p), b = boxAround(optCorners(c));
+  const [w, h] = d.cardSize(p), b = coreBox(c);
   return [p.cx || p.cy ? c.x + p.cx - w / 2 : c.x - w / 2, p.cx || p.cy ? c.y + p.cy - h / 2 : b[1] - h - 1.2, w, h];
 }
 const cardFrame = (g, x, y, w, h, dark = true) => { g.ctx.beginPath(); g.ctx.roundRect(x, y, w, h, 0.3); g.ctx.fillStyle = dark ? '#0b0b0d' : g.bg; g.ctx.fill(); g.ctx.strokeStyle = g.sel ? g.fg : g.muted; g.ctx.lineWidth = g.lw * 0.8; g.ctx.stroke(); };

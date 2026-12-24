@@ -23,6 +23,8 @@
 
 const M = 0.1;                                  // metres in a grid step
 const TYPES = {};
+/** What a grid step is in the sizes of a part's values: 0.1 m, or what its kind of scene says (fields: 10 mm). */
+const perStep = (c) => TYPES[c.type].per || M;
 const CATEGORIES = ['Bodies', 'Joints', 'Springs and forces', 'Drives', 'Materials', 'Surroundings'];
 const TINTS = { Blue: '#0a84ff', Green: '#30b553', Orange: '#ff9500', Red: '#ff3b30', Purple: '#af52de', Teal: '#30b0c7', Yellow: '#e6b800', Grey: '#8e8e93' };
 
@@ -113,7 +115,7 @@ def({
   label: (c) => fmtQ(c.props.m, 'kg'), measures: BODY_MEASURES,
 });
 
-const blockCorners = (c) => { const w = c.props.w / M / 2, h = c.props.h / M / 2; return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => spot(c, x, y)); };
+const blockCorners = (c) => { const u = perStep(c), w = c.props.w / u / 2, h = c.props.h / u / 2; return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => spot(c, x, y)); };
 def({
   type: 'block', name: 'Block', cat: 'Bodies', prefix: 'M', desc: 'A solid box that falls, slides and tips over', turns: true, sized: true,
   props: [MASS(1), { key: 'w', label: 'Width', unit: 'm', def: 0.4, min: 0.02 }, { key: 'h', label: 'Height', unit: 'm', def: 0.3, min: 0.02 }, COLOR('Orange'), HITS(true), FRICTION(hitting), BOUNCE(hitting), FIXED, SPEED0[0], SPEED0[1], { ...SPEED0[2], key: 'spin' }],

@@ -52,7 +52,7 @@ const Share = (() => {
     });
     const out = { v: 1, c: comps };
     if (d.title) out.t = d.title;
-    if (d.kind === 'optics') out.k = 'o';
+    if (KINDS[d.kind]?.code) out.k = KINDS[d.kind].code;
     if (d.board && d.board.kind === 'sheet') out.b = [d.board.name, d.board.orient === 'portrait' ? 1 : 0, d.board.offPage ? 1 : 0, ...(d.board.name === 'Custom' ? [d.board.pw, d.board.ph] : [])];
     if (d.settings) out.s = d.settings;
     if (d.scope && d.scope.traces && d.scope.traces.length) out.sc = d.scope;
@@ -63,7 +63,7 @@ const Share = (() => {
     if (!o || !Array.isArray(o.c)) return null;
     return {
       title: o.t || '',
-      ...(o.k === 'o' ? { kind: 'optics' } : {}),
+      ...(o.k ? { kind: Object.keys(KINDS).find((k) => KINDS[k].code === o.k) || 'mechanics' } : {}),
       board: Array.isArray(o.b) ? normalizeBoard({ kind: 'sheet', name: o.b[0], orient: o.b[1] ? 'portrait' : 'landscape', offPage: !!o.b[2], pw: o.b[3], ph: o.b[4] }) : { kind: 'infinite' },
       components: o.c.filter(Array.isArray).map((r) => ({ id: r[0], type: r[1], x: r[2], y: r[3], rot: r[4] || 0, ...(r[5] ? { q: r[5] } : {}), props: r[6] || {}, name: r[7] || undefined, ...(r[8] ? { g: r[8] } : {}) })),
       pictures: [],

@@ -32,9 +32,12 @@ const OPEN_TYPES = [{ description: 'Physics Lab', accept: { 'application/json': 
 const SCENE_SETTINGS = { dt: 1e-3, rate: 1, g: 9.81, gdir: 0, air: 0, grain: 0.03 };
 const RATE_MIN = 0.01, RATE_MAX = 10;
 const simRate = (s) => s.rate;
+/** How slowly and how fast a scene may run. */
+const rateRange = (scene) => { const K = KINDS[kindKey(scene?.kind)]; return K.rangeOf?.(scene.settings) || K.rate; };
 const sceneSettings = (s, kind) => {
   s = s && typeof s === 'object' ? s : {};
   const num = (k, lo, hi) => (Number.isFinite(s[k]) ? clamp(s[k], lo, hi) : SCENE_SETTINGS[k]);
+  if (KINDS[kind]?.lab) { const K = KINDS[kind], own = K.settings(s); return { dt: 1e-3, rate: Number.isFinite(s.rate) ? clamp(s.rate, ...(K.rangeOf?.(own) || K.rate)) : K.rate0, ...own }; }
   return { dt: num('dt', 1e-6, 0.02), rate: num('rate', RATE_MIN, RATE_MAX), g: num('g', 0, 1e4), gdir: num('gdir', -360, 360), air: num('air', 0, 100), grain: num('grain', 0.01, 0.2), ...(kind === 'optics' ? opticsSettings(s) : {}) };
 };
 /* What an optics scene sets for itself besides: what surrounds the bench, and how its light is followed and drawn. */
@@ -113,9 +116,12 @@ class App {
 
   get world() { return this.net?.world || null; }
   /** Is it as it was built (nothing has moved yet)? Only then can it be built on. */
-  get atStart() { return this.optics || (!this.running && !(this.world?.t > 0)); }        // (a bench can be changed any time)
+  get atStart() { return this.optics || !!this.lab?.free || (!this.running && !(this.world?.t > 0)); }        // (a bench can be changed any time)
   /** Is this an optics scene? (Else mechanics: js/optparts.js, kindOf.) */
   get optics() { return this.scene.kind === 'optics'; }
+  /** What the scene's kind says about itself (js/kinds.js), and the same, but only for the newer kinds. */
+  get kind() { return KINDS[kindKey(this.scene?.kind)]; }
+  get lab() { const k = this.kind; return k.lab ? k : null; }
   elOf(c) { return this.net?.els.get(c.id) || null; }
 
   /** The canonical, plain form of one object ('c' part, 'p' picture). */
@@ -160,7 +166,7 @@ class App {
   serialize({ images = true, scope = true } = {}) {
     const c = this.scene;
     const out = {
-      v: this.optics ? WB.FORMAT_OPTICS : WB.FORMAT, app: 'physicslab', ...(this.optics ? { kind: 'optics' } : {}), title: this.shownTitle(), created: new Date(c.created || Date.now()).toISOString(),
+      v: this.kind.v, app: 'physicslab', ...(this.scene.kind !== 'mechanics' ? { kind: this.scene.kind } : {}), title: this.shownTitle(), created: new Date(c.created || Date.now()).toISOString(),
       board: isSheet(c.board) ? { kind: 'sheet', name: c.board.name, orient: c.board.orient, offPage: c.board.offPage, ...(c.board.name === 'Custom' ? { pw: c.board.pw, ph: c.board.ph } : {}) } : { kind: 'infinite' },
       components: c.components.map((o) => this.plain('c', o)),
       pictures: c.pictures.map((o) => this.plain('p', o)),
@@ -200,7 +206,7 @@ class App {
   setScene(data, { fit = true, history = 'reset', scope, doc } = {}) {
     const before = this.docState();
     if (data.images && typeof data.images === 'object') for (const [k, src] of Object.entries(data.images)) if (typeof src === 'string' && /^data:image\//.test(src)) this.addImage(src, k);
-    const kind = data.kind === 'optics' ? 'optics' : 'mechanics', comps = (data.components || []).map((r) => this.accept('c', r, kind)).filter(Boolean);
+    const kind = kindKey(data.kind), comps = (data.components || []).map((r) => this.accept('c', r, kind)).filter(Boolean);
     const pics = (data.pictures || []).map((r) => this.accept('p', r)).filter(Boolean);
     const seen = new Set();
     for (const list of [comps, pics]) for (const o of list) { if (seen.has(o.id)) o.id = uid(); seen.add(o.id); }
@@ -211,7 +217,7 @@ class App {
     if (this.novaAll) this.loadNova(data);           // (after the title: its chats belong to this scene)
     this.editor.sel.clear();
     this.editor.placing = null;
-    this.net = null; this.trails.clear();
+    this.net = null; this.trails.clear(); this.meter = null; this.gotRate = 0;
     this.kindChanged();
     this.setRunning(false);
     this.recompile();
@@ -243,16 +249,17 @@ class App {
   recompile() {
     const was = this.net, key = this.shapeKey();
     let net;
-    try { net = this.optics ? buildOptics(this.scene) : buildWorld(this.scene); } catch (e) { console.error('building the mechanics', e); net = { world: new World().ready(), els: new Map(), joints: [], meets: [], errors: [{ msg: `This can’t be worked out: ${e.message}`, places: [] }], comps: [] }; }
+    try { net = this.lab ? buildLab(this.scene) : this.optics ? buildOptics(this.scene) : buildWorld(this.scene); } catch (e) { console.error('building the mechanics', e); net = { world: new World().ready(), els: new Map(), joints: [], meets: [], errors: [{ msg: `This can’t be worked out: ${e.message}`, places: [] }], comps: [] }; }
     net.key = key;
-    if (was && was.world.t > 0 && !this.optics) {
+    const free = this.optics || this.lab?.free;
+    if (was && was.world.t > 0 && !free) {
       if (was.key === key) net.world.copyState(was.world);
       else { this.setRunning(false); this.trails.clear(); this.scope?.clear(); this.stepAcc = 0; }
     } else if (this.running && was && was.key !== key) this.setRunning(false);
     this.net = net;
-    if (this.optics) {
-      if (was?.optics) net.world.copyState(was.world);
-      this.stillSince = performance.now(); document.body.classList.toggle('opt-still', !net.world.moving); } else readLoads(net);
+    if (free) {
+      if (was && !!was.lab === !!net.lab && !!was.optics === !!net.optics) net.world.copyState(was.world);
+      this.stillSince = performance.now(); document.body.classList.toggle('opt-still', !net.world.moving); } else if (!this.lab) readLoads(net);
     if (this.scope?.sync()) this.renderScopeChips();
     if (this.loadMode) this.showLoads(); else this.renderErrors();
     this.editor.dirty = true;
@@ -260,7 +267,8 @@ class App {
   }
   /** What the shape of the mechanism depends on: not the values that may change while it runs. */
   shapeKey() {
-    if (this.optics) return 'optics';
+    if (this.optics || this.lab?.free) return this.scene.kind;
+    if (this.lab) return this.lab.shape(this.scene);
     const G = ['r', 'w', 'h', 'n', 'mod', 'slot', 'over', 'ends', 'cross', 'vx', 'vy', 'spin', 'mount', 'fixed', 'slack', 'mat', 'wide'];
     return JSON.stringify(this.scene.components.filter((c) => !TYPES[c.type].annotation).map((c) => [c.id, c.type, c.x, c.y, c.q, c.rot, G.map((k) => c.props[k])]).concat([[this.scene.settings.grain]]));
   }
@@ -361,13 +369,15 @@ class App {
     this.updateSelBar();
   }
   /** Mechanics or optics: the parts to choose from, the bars and the parameters are the kind's own. */
-  setKind(kind) { kind = kind === 'optics' ? 'optics' : 'mechanics'; if (kind === this.scene.kind) return; this.scene.kind = kind; this.net = null; this.trails.clear(); this.kindChanged(); }
+  setKind(kind) { kind = kindKey(kind); if (kind === this.scene.kind) return; this.scene.kind = kind; this.scene.settings = sceneSettings(KINDS[kind].lab ? {} : { ...this.scene.settings, rate: 1 }, kind); this.net = null; this.trails.clear(); this.kindChanged(); }
   kindChanged() {
     document.body.classList.toggle('optics', this.optics);
-    if (!this.optics) document.body.classList.remove('opt-still');
+    document.body.classList.toggle('lab', !!this.lab);
+    if (!this.optics && !this.lab?.free) document.body.classList.remove('opt-still');
+    this.fillTimeDivs?.();
     if (this.shownKind !== this.scene.kind) { this.shownKind = this.scene.kind; if ($('#parts')?.childElementCount) this.fillParts(); this.applyPanels?.(); }
     document.body.classList.toggle('an-mode', this.loadMode);
-    if (this.optics) this.hideLoads?.();
+    if (this.optics || this.lab) this.hideLoads?.();
   }
   removeObject(id) {
     const c = this.scene;
@@ -394,6 +404,7 @@ class App {
     keep = keep || p.sticky;
     this.editor.sel = keep ? new Set() : new Set([c.id]);
     if (keep) { p.from = null; p.q = newPoints(p.type); p.props = { ...p.props }; } else this.editor.cancelPlacing();
+    this.lab?.placed?.(this, c);
     this.commit();
     this.selectionChanged();
   }
@@ -440,9 +451,9 @@ class App {
 
   /** Pieces that are all of the other kind can't come here: says so. */
   wrongKind(d) {
-    const own = (d?.components || []).filter((c) => kindOf(c?.type)), mine = this.optics ? 'optics' : 'mechanics';
+    const own = (d?.components || []).filter((c) => kindOf(c?.type)), mine = this.scene.kind;
     if (!own.length || own.some((c) => kindOf(c.type) === mine)) return false;
-    this.toast(this.optics ? 'Those are mechanical parts: they need a mechanics scene' : 'Those are optical parts: they need an optics scene');
+    this.toast(KINDS[kindOf(own[0].type)].not);
     return true;
   }
 
@@ -603,6 +614,7 @@ class App {
       if (c.type === 'twist') neg('rest');
       neg(vertical ? 'vy' : 'vx');
       if (TYPES[c.type].turns) neg('spin'); else if (c.type === 'bar' || c.type === 'plate') neg('w');
+      TYPES[c.type].mirror?.(c, vertical);
     }
     this.commit();
   }
@@ -802,16 +814,30 @@ class App {
   /** The speed it really runs at, under the clock: orange when that is less than the one set. */
   showRealSpeed() {
     const out = $('#real-speed'), r = this.running && !this.world?.error ? this.meter?.rate : 0;
-    out.textContent = r > 0 ? fmtQ(r, '×', 2) : '—';
+    out.textContent = r > 0 ? this.rateText(r) : '—';
     out.classList.toggle('behind', r > 0 && r < simRate(this.scene.settings) * 0.95);
   }
 
   /** Returns the scene's time it ran (with the part of a step it carries over). */
   runFrame(dt) {
+    if (this.lab) return this.runLab(simRate(this.scene.settings) * dt);
     const s = this.scene.settings, had = this.stepAcc || 0, want = simRate(s) * dt / s.dt + had;
     const n = Math.floor(want), done = n > 0 ? this.runSteps(n) : 0;
     this.stepAcc = done === n ? want - n : 0;
     return Math.max(0, done + this.stepAcc - had) * s.dt;
+  }
+  /** The newer kinds find their own steps: they are only asked how far they came, often enough for the graph. */
+  runLab(T) {
+    const w = this.world, t0 = performance.now(), n = this.scope.traces.length ? clamp(Math.ceil(T / (this.scope.timeDiv / 60)), 1, 40) : 1;
+    let done = 0;
+    for (let i = 0; i < n && performance.now() - t0 < 14; i++) {
+      const got = w.advance(T / n); done += got;
+      if (this.scope.traces.length) this.scope.sample(w.t);
+      if (w.error) { this.setRunning(false); this.renderErrors(); break; }
+      if (got < (T / n) * 0.999) break;
+    }
+    if (w.news) { w.news = false; this.renderErrors(); }
+    return done;
   }
   runSteps(n) {
     if (this.optics) { this.world.step(n * this.scene.settings.dt); this.scope.sample(this.world.t); return n; }        // (nothing remembers what was before: in one go)
@@ -878,7 +904,8 @@ class App {
   stepOnce() {
     if (this.running) this.setRunning(false);
     if (this.world?.error) return;
-    this.runSteps(Math.max(1, Math.round((simRate(this.scene.settings) / 60) / this.scene.settings.dt)));
+    if (this.lab) this.runLab(simRate(this.scene.settings) / 60);
+    else this.runSteps(Math.max(1, Math.round((simRate(this.scene.settings) / 60) / this.scene.settings.dt)));
     document.body.classList.toggle('moving', !this.atStart);
     this.editor.dirty = true;
   }
@@ -886,7 +913,7 @@ class App {
   /* ================= load analysis (js/loads.js) =================
      The play button's other use, as Circuit Lab's analyses are: nothing moves; what the bars carry is drawn on them,
      kept up to date as the scene changes. */
-  get loadMode() { return this.settings.mode === 'loads' && !this.optics; }
+  get loadMode() { return this.settings.mode === 'loads' && this.scene.kind === 'mechanics'; }
   get loadKind() { return SHOWN.some((s) => s.v === this.settings.loadKind) ? this.settings.loadKind : 'M'; }
   setMode(mode, quiet = false) {
     this.settings.mode = mode; if (!quiet) this.saveSettings();
@@ -994,10 +1021,9 @@ class App {
     document.body.classList.toggle('an-mode', this.loadMode);
     this.setRunning(false);
     // The speed: scene time per second, RATE_MIN to RATE_MAX on a logarithmic slider, in round steps.
-    const span = Math.log10(RATE_MAX / RATE_MIN);
     this.slider($('#speed'), {
-      get: () => Math.log10(simRate(this.scene.settings) / RATE_MIN) / span,
-      set: (t) => { this.scene.settings.rate = clamp(roundRate(RATE_MIN * Math.pow(10, t * span)), RATE_MIN, RATE_MAX); this.behind = false; this.gotRate = 0; this.meter = null; this.updateSpeedTitle(); },
+      get: () => { const [lo, hi] = rateRange(this.scene); return Math.log10(simRate(this.scene.settings) / lo) / Math.log10(hi / lo); },
+      set: (t) => { const [lo, hi] = rateRange(this.scene); this.scene.settings.rate = clamp((this.kind.roundRate || roundRate)(lo * Math.pow(hi / lo, t)), lo, hi); this.behind = false; this.gotRate = 0; this.meter = null; this.updateSpeedTitle(); },
       end: () => this.commit(),
     });
     this.initHLock();
@@ -1019,13 +1045,14 @@ class App {
       this.applyPanels();
     });
   }
+  rateText(r) { return this.lab ? this.lab.rateText(r) : fmtQ(r, '×', 2); }
   updateSpeedTitle() {
     const s = this.scene.settings, rate = simRate(s), sp = $('#speed');
     const behind = this.running && this.behind && this.gotRate > 0;
-    sp.title = behind ? `This computer keeps up with ${fmtQ(this.gotRate, '×', 2)} here — a longer time step runs faster`
-      : `Speed: ${fmtQ(rate, '×')} real time`;
+    sp.title = behind ? (this.lab ? `This computer keeps up with ${this.rateText(this.gotRate)} here` : `This computer keeps up with ${fmtQ(this.gotRate, '×', 2)} here — a longer time step runs faster`)
+      : this.lab ? `Speed: ${this.rateText(rate)}` : `Speed: ${fmtQ(rate, '×')} real time`;
     sp.classList.toggle('behind', behind);
-    $('#speed-label').textContent = fmtQ(rate, '×', 2);
+    $('#speed-label').textContent = this.rateText(rate);
     sp.refresh?.();
   }
   viewChanged() {
@@ -1581,8 +1608,8 @@ class App {
   }
 
   /** The headings of this kind of scene's parts, and the parts under one. */
-  get cats() { return this.optics ? OPT_CATEGORIES : CATEGORIES; }
-  partsOf(cat) { return Object.values(TYPES).filter((d) => d.cat === cat && (d.type === 'text' || !!d.optics === this.optics)); }
+  get cats() { return this.kind.cats(); }
+  partsOf(cat) { return Object.values(TYPES).filter((d) => d.cat === cat && (d.type === 'text' || kindOf(d.type) === kindKey(this.scene.kind)) && !d.hidden); }
   /* The parts in the dock, by category (text has its own button at the left). */
   fillParts() {
     const host = $('#parts');
@@ -1923,7 +1950,7 @@ class App {
       return this.slider(this.makeSlider(p.label), {
         get: () => (c.props[p.key] - p.min) / (p.max - p.min),
         set: (t) => { c.props[p.key] = snap(t); this.live(); },
-        text: () => (p.max <= 1 ? `${Math.round(c.props[p.key] * 100)}%` : `${+(+c.props[p.key]).toPrecision(4)}`),
+        text: () => (p.max <= 1 && !p.plain ? `${Math.round(c.props[p.key] * 100)}%` : `${+(+c.props[p.key]).toPrecision(4)}`),
         end: () => this.commit(),
       });
     }
@@ -1969,8 +1996,9 @@ class App {
     if (d.gear) { const r = this.row(s1, 'Radius', document.createElement('span')); r.lastChild.className = 'ival'; r.lastChild.textContent = fmtQ(gearR(c) * M, 'm'); }
     const shown = d.props.filter((p) => !p.hidden && !(p.when && !p.when(c.props)));
     for (const p of shown) if (!p.more) put(s1, p);
+    d.inspect?.(this, s1, c);
     const start = c.props.fixed ? [] : shown.filter((p) => p.more);
-    if (start.length) { const s = this.section(host, d.optics ? 'While it runs' : 'At the start'); for (const p of start) put(s, { ...p, more: false }); }
+    if (start.length) { const s = this.section(host, d.moreTitle || (d.optics ? 'While it runs' : 'At the start')); for (const p of start) put(s, { ...p, more: false }); }
     if (d.actions) this.actions(host, d.actions.map(([label, fn]) => ['enter', label, () => { const el = this.elOf(c); Object.assign(c.props, fn(el)); this.commit(); this.refreshInspector(true); }, 'wide']));
     // Live values, each with a button that graphs it.
     const bar = this.results?.bar(c.id);
@@ -2025,6 +2053,7 @@ class App {
   }
   inspectScene(host) {
     if (this.optics) { this.inspectBench(host); return; }
+    if (this.lab) { this.inspectLab(host); return; }
     const cs = this.scene.settings, n = this.scene.components.filter((c) => !TYPES[c.type].annotation).length, dof = this.world?.dof || 0;
     this.header(host, this.shownTitle(), `${n} part${n === 1 ? '' : 's'}`);
     const s0 = this.section(host, 'Board');
@@ -2056,6 +2085,15 @@ class App {
     f.lastChild.className = 'ival'; f.lastChild.textContent = String(dof);
     this.valueRows(this.section(host, 'Energy'), '_world', WORLD_MEASURES, () => { const e = this.world?.energy(); return e ? WORLD_MEASURES.map((m) => fmtQ(m.get(e), 'J')) : []; });
   }
+  /** A scene of the newer kinds: the board, then what the kind sets for itself. */
+  inspectLab(host) {
+    const K = this.lab, cs = this.scene.settings, n = this.scene.components.filter((c) => kindOf(c.type)).length;
+    this.header(host, this.shownTitle(), `${n} part${n === 1 ? '' : 's'}`);
+    const btn = document.createElement('button'); btn.className = 'sel-btn wide'; btn.textContent = boardLabel(this.scene.board); btn.title = 'Change the board size'; btn.onclick = () => this.openSheets('change');
+    const b = document.createElement('div'); b.className = 'actions'; b.appendChild(btn); this.section(host, 'Board').appendChild(b);
+    K.inspect(this, host, cs, (k, v) => { cs[k] = v; this.commit(); this.refreshInspector(true); });
+    if (K.tip) { const tip = document.createElement('div'); tip.className = 'itip'; tip.textContent = K.tip; host.lastElementChild.appendChild(tip); }
+  }
   /** An optics scene's parameters. */
   inspectBench(host) {
     const cs = this.scene.settings, n = this.scene.components.filter((c) => TYPES[c.type].optics).length, set = (k, v) => { cs[k] = v; this.commit(); this.refreshInspector(true); };
@@ -2073,7 +2111,7 @@ class App {
   }
   openBench() { this.openSheet('#bench'); this.bench.render(); }
   updateLive() {
-    $('#clock').textContent = fmtTime(this.world?.t || 0);
+    $('#clock').textContent = (this.lab?.time || fmtTime)(this.world?.t || 0);
     this.showRealSpeed();
     const ng = $('#n-grains'), n = this.world?.grains?.n;
     if (ng && n !== undefined && !ng.textContent.startsWith(n + ' ') && ng.textContent !== String(n)) ng.textContent = ng.textContent.replace(/^\d+/, n);
@@ -2085,10 +2123,17 @@ class App {
   /* ================= scope ================= */
 
   buildScope() {
-    const opts = [1e-3, 2e-3, 5e-3, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30];
-    const dd = this.dropdown(opts.map((o) => ({ value: o, label: `${fmtSI(o, 's')}/div` })), this.scope.timeDiv, (v) => { this.scope.timeDiv = +v; this.scope.clear(); this.autosave(); });
-    dd.id = 'scope-tdiv'; dd.title = 'Time per division';
-    $('#scope-tdiv').replaceWith(dd);
+    let opts = [], dd = null;
+    this.fillTimeDivs = () => {                            // (what there is to choose from is the kind's: space takes years, fields nanoseconds)
+      const K = this.lab, next = K ? K.divs : [1e-3, 2e-3, 5e-3, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30];
+      if (next === opts) return;
+      opts = next;
+      if (this.scope.timeDiv < opts[0] * 0.99 || this.scope.timeDiv > opts[opts.length - 1] * 1.01) this.scope.timeDiv = opts[Math.floor(opts.length * 0.6)];
+      dd = this.dropdown(opts.map((o) => ({ value: o, label: `${(K?.div || ((t) => fmtSI(t, 's')))(o)}/div` })), this.scope.timeDiv, (v) => { this.scope.timeDiv = +v; this.scope.clear(); this.autosave(); });
+      dd.id = 'scope-tdiv'; dd.title = 'Time per division';
+      $('#scope-tdiv').replaceWith(dd);
+    };
+    this.fillTimeDivs();
     // Scrolling over the screen steps the time per division (down: more time on screen).
     let wheelAcc = 0;
     $('#scope-canvas').addEventListener('wheel', (e) => {
@@ -2301,6 +2346,8 @@ class App {
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(APP_URL).then(done, fail); else fail();
     });
     $('#apps-link').addEventListener('click', (e) => { e.preventDefault(); this.openSheet('#apps'); });
+    // (the kinds of scene, js/kinds.js)
+    for (const s of ['#sheet-kind .seg', '#ex-kind']) $(s).innerHTML = Object.entries(KINDS).map(([k, K]) => `<button role="radio" data-value="${k}">${K.label}</button>`).join('');
     // segmented controls: [data-seg] with [data-value] buttons
     this.segs = {};
     for (const seg of document.querySelectorAll('.seg[data-seg]')) {
@@ -2327,10 +2374,12 @@ class App {
   }
 
   /** A question with OK / Cancel (and optionally a third choice, or a text field). */
-  ask(text, { ok = 'OK', alt = null, input = null, danger = false } = {}) {
+  ask(text, { ok = 'OK', alt = null, input = null, danger = false, list = null } = {}) {
     return new Promise((res) => {
       $('#confirm-text').textContent = text;
-      $('#confirm-ok').textContent = ok;
+      $('#confirm-ok').textContent = ok; $('#confirm-ok').hidden = !ok;
+      const box = $('#confirm-list'); box.hidden = !list; box.innerHTML = '';
+      for (const o of list || []) { const b = document.createElement('button'); b.className = 'mi'; b.innerHTML = `<span><b>${escapeHtml(o.label)}</b><small>${escapeHtml(o.say)}</small></span>`; b.onclick = () => this.confirmDone?.(o.value); box.appendChild(b); }
       $('#confirm-ok').classList.toggle('danger', danger);
       $('#confirm-alt').hidden = !alt;
       if (alt) $('#confirm-alt').textContent = alt;
@@ -2361,7 +2410,7 @@ class App {
     this.toast(message || 'New scene', 'Undo', () => this.undo(), 6000);
   }
   buildSheetSizes() {
-    this.segs.kind = (v) => { this.newKind = v; this.setSeg('kind', v); };
+    this.segs.kind = (v) => { this.newKind = v; this.setSeg('kind', v); $('#kind-say').textContent = KINDS[v].say; };
     this.segs.orient = (v) => { this.settings.orient = v; this.saveSettings(); this.setSeg('orient', v); this.renderSizes(); };
     $('#sheet-off').onclick = () => { this.settings.offPage = !this.settings.offPage; this.saveSettings(); $('#sheet-off').setAttribute('aria-checked', String(this.settings.offPage)); };
     $('#sheet-infinite').onclick = () => this.chooseBoard({ kind: 'infinite' });
@@ -2374,7 +2423,7 @@ class App {
     if (mode !== 'new' && isSheet(b)) { this.settings.orient = b.orient; this.settings.offPage = b.offPage; }
     $('#sheets-title').textContent = mode === 'new' ? 'New scene' : 'Board size';
     $('#sheets-note').textContent = mode === 'new' ? 'An endless board, or a sheet of paper. Undo brings the current scene back.' : `Now: ${boardLabel(b)}. The scene stays where it is.`;
-    $('#sheet-kind').hidden = mode !== 'new'; this.setSeg('kind', this.newKind = mode === 'new' ? this.newKind || this.scene.kind : this.scene.kind);
+    $('#sheet-kind').hidden = mode !== 'new'; this.segs.kind(mode === 'new' ? this.newKind || this.scene.kind : this.scene.kind);
     this.setSeg('orient', this.settings.orient);
     $('#sheet-off').setAttribute('aria-checked', String(!!this.settings.offPage));
     this.renderSizes();
@@ -2420,11 +2469,11 @@ class App {
     host.innerHTML = '';
     this.exKind = this.exKind || this.scene.kind; this.setSeg('exkind', this.exKind);
     this.segs.exkind = (v) => { this.exKind = v; this.openExamples(); host.scrollTop = 0; };
-    for (const [ex, first] of (this.exKind === 'optics' ? OPT_EXAMPLE_GROUPS : EXAMPLE_GROUPS).flatMap((g) => EXAMPLES.filter((e) => e.group === g).map((e, i) => [e, !i && g]))) {
+    for (const [ex, first] of KINDS[this.exKind].groups.flatMap((g) => EXAMPLES.filter((e) => e.group === g && exKindOf(e) === this.exKind).map((e, i) => [e, !i && g]))) {
       if (first) { const h = document.createElement('h3'); h.textContent = first; host.appendChild(h); }
       const tile = document.createElement('div'); tile.className = 'g-tile';
       const icon = document.createElement('button'); icon.className = 'g-icon'; icon.setAttribute('aria-label', 'Open: ' + ex.name);
-      if (ex.optics) { const c = document.createElement('canvas'); c.width = 360; c.height = 270; icon.appendChild(c); late.push({ at: icon, go: async () => c.replaceWith(await this.previewKept(this.exampleData(ex))) }); } else icon.appendChild(this.previewCanvas(this.exampleData(ex)));
+      if (exKindOf(ex) !== 'mechanics') { const c = document.createElement('canvas'); c.width = 360; c.height = 270; icon.appendChild(c); late.push({ at: icon, go: async () => c.replaceWith(await this.previewKept(this.exampleData(ex))) }); } else icon.appendChild(this.previewCanvas(this.exampleData(ex)));
       const name = document.createElement('span'); name.className = 'g-name'; name.textContent = ex.name;
       const desc = document.createElement('span'); desc.className = 'g-desc'; desc.textContent = ex.desc || '';
       icon.onclick = () => { this.closeSheet('#examples'); this.loadExample(ex); };
@@ -2444,10 +2493,10 @@ class App {
     Live.stop();
     this.setScene(this.exampleData(ex), { fit: false, history: 'step', doc: { title: WB.l10n ? WB.l10n.t(ex.name) : ex.name, ref: null, fileHandle: null, saveTarget: 'gallery' } });
     this.markSaved();
-    if (!ex.optics && (ex.mode === 'loads') !== this.loadMode) this.setMode(ex.mode || 'run');
+    if (exKindOf(ex) === 'mechanics' && (ex.mode === 'loads') !== this.loadMode) this.setMode(ex.mode || 'run');
     if (ex.kind) { this.settings.loadKind = ex.kind; this.renderLoadBar(); }
     if (this.settings.scope !== !!this.scope.traces.length && !NARROW()) this.toggleScope(!!this.scope.traces.length);     // (the graph, for those that have something on it)
-    this.setRunning(!ex.optics || !!this.world.moving);
+    this.setRunning(exKindOf(ex) === 'mechanics' || (!!this.world.moving && !ex.still));
     requestAnimationFrame(() => this.editor.fit(true));
     this.toast(ex.name, 'Undo', () => this.undo(), 6000);
   }
@@ -2461,7 +2510,7 @@ class App {
   }
   /* Previews of optics scenes are kept (in this browser), by what is in them and the colours: working out their light takes a while. */
   async previewKept(d) {
-    if (d.kind !== 'optics') return this.previewCanvas(d);
+    if (!d.kind || d.kind === 'mechanics') return this.previewCanvas(d);
     const bg = this.canvasColor(), text = $('#app-version').textContent + bg + (WB.l10n?.lang || '') + JSON.stringify([d.components.map((c) => ({ ...c, id: 0 })), d.settings]);      // (an example's parts get new ids every time)
     let h = 2166136261, k = 5381; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); h = Math.imul(h ^ c, 16777619); k = (Math.imul(k, 33) + c) | 0; }
     const key = (h >>> 0).toString(36) + (k >>> 0).toString(36);
@@ -2475,7 +2524,7 @@ class App {
     return c;
   }
   async previewOf(d) {
-    if (d.kind === 'optics' && !d.pictures?.length) return this.previewKept(d);
+    if (d.kind && d.kind !== 'mechanics' && !d.pictures?.length) return this.previewKept(d);
     const imgs = new Map();
     for (const p of d.pictures || []) {
       const src = d.images && d.images[p.img];
@@ -2951,7 +3000,7 @@ class App {
       if (e.altKey || open) return;
       if (e.shiftKey && (k === 'n' || k === 'l')) { e.preventDefault(); this.closeMenus(); if (k === 'n') this.openSheets('new'); else this.ACTIONS['open-link'](); return; }
       if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { ed.spaceDown = true; this.spaceUsed = false; ed.cv.classList.add('panning'); } return; }
-      const small = this.optics ? 0.1 : 0.5;          // (on a bench a millimetre)
+      const small = this.optics ? 0.1 : this.lab?.nudge || 0.5;          // (on a bench a millimetre)
       switch (e.key) {
         case 'Delete': case 'Backspace':
           if (ed.sel.size) { e.preventDefault(); this.deleteSelection(); }
@@ -2970,6 +3019,7 @@ class App {
       const place = (type) => this.startPlacing(type, true);
       const opt = this.optics && { b: 'splitter', p: 'polarizer', w: 'wave', k: 'crystal', a: 'screen', n: 'lens', c: 'cuvette', d: 'detector', q: 'laser' }[k];
       if (opt) { place(opt); return; }
+      if (this.lab && !'vhltsrgmfio'.includes(k)) { if (this.lab.keys[k]) place(this.lab.keys[k]); return; }
       if (this.optics && k === 'e') { this.openBench(); return; }
       switch (k) {
         case 'v': this.setTool('select'); break;
@@ -3206,8 +3256,8 @@ class App {
       filesCopy: () => false,
       canvasColor: () => this.canvasColor(),
       preview: (d) => this.previewOf(d),
-      emptyFile: (kind) => WB.serialize({ title: 'Untitled', ...(kind === 'optics' ? { kind } : {}), components: [], board: { kind: 'infinite' } }),
-      askKind: () => this.ask('Mechanics: bars, wheels, springs, water. Optics: lasers, lenses, crystals, solutions.', { ok: 'Mechanics', alt: 'Optics' }).then((v) => (v === 'alt' ? 'optics' : v ? 'mechanics' : null)),
+      emptyFile: (kind) => WB.serialize({ title: 'Untitled', ...(kind && kind !== 'mechanics' ? { kind } : {}), components: [], board: { kind: 'infinite' } }),
+      askKind: () => this.ask('What for', { ok: null, list: Object.entries(KINDS).map(([k, K]) => ({ value: k, label: K.label, say: K.say })) }).then((v) => (typeof v === 'string' && v !== 'alt' ? v : null)),
       toast, report, openSheet: (s) => this.openSheet(s), closeSheets: () => this.closeSheets(),
     });
     // Cloud sync (js/sync.js, Whiteboard's): a scene arriving from another device, for the one on screen.

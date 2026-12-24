@@ -1,9 +1,11 @@
 'use strict';
 // The examples, and the pieces the built-in stickers are made of (MADE). Everything is in grid steps (10 cm), y down.
 const MADE = {};
-const EXAMPLE_GROUPS = ['Linkages', 'Gears and belts', 'Springs and dampers', 'Swinging', 'Falling, rolling and sliding', 'Water, sand and shapes', 'Loads on beams'];
-const OPT_EXAMPLE_GROUPS = [];                  // (optics: js/optexamples.js)
+const EXAMPLE_GROUPS = EXAMPLE_GROUP_LISTS.mechanics; EXAMPLE_GROUPS.push('Linkages', 'Gears and belts', 'Springs and dampers', 'Swinging', 'Falling, rolling and sliding', 'Water, sand and shapes', 'Loads on beams');
+const OPT_EXAMPLE_GROUPS = EXAMPLE_GROUP_LISTS.optics;                  // (optics: js/optexamples.js)
 const EXAMPLES = [];
+/** The kind of scene an example is. */
+const exKindOf = (e) => e.of || (e.optics ? 'optics' : 'mechanics');
 
 {
   let n = 0;

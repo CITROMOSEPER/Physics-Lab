@@ -39,6 +39,10 @@
 <script defer src="js/optparts.js"></script>
 <script defer src="js/optview.js"></script>
 <script defer src="js/microscope.js"></script>
+<script defer src="js/kinds.js"></script>
+<script defer src="js/space.js"></script>
+<script defer src="js/thermo.js"></script>
+<script defer src="js/fields.js"></script>
 <script defer src="js/files.js"></script>
 <script defer src="js/board.js"></script>
 <script defer src="js/editor.js"></script>
@@ -47,6 +51,9 @@
 <script defer src="js/examples.js"></script>
 <script defer src="js/optrows.js"></script>
 <script defer src="js/optexamples.js"></script>
+<script defer src="js/spaceexamples.js"></script>
+<script defer src="js/thermoexamples.js"></script>
+<script defer src="js/fieldexamples.js"></script>
 <script defer src="js/bench.js"></script>
 <script defer src="js/store.js"></script>
 <script defer src="js/ai.js"></script>
@@ -460,7 +467,7 @@
   <div class="sheet wide">
     <div class="sheet-head">
       <div class="g-title"><h2 id="examples-title">Examples</h2></div>
-      <div class="g-head-actions"><div class="seg" id="ex-kind" data-seg="exkind" role="radiogroup" aria-label="Examples"><button role="radio" data-value="mechanics">Mechanics</button><button role="radio" data-value="optics">Optics</button></div><button class="pill-btn" data-close>Done</button></div>
+      <div class="g-head-actions"><div class="seg" id="ex-kind" data-seg="exkind" role="radiogroup" aria-label="Examples"></div><button class="pill-btn" data-close>Done</button></div>
     </div>
     <div id="ex-grid" class="g-grid"></div>
   </div>
@@ -586,10 +593,8 @@
       <h3>What for</h3>
       <div class="group">
         <div class="seg" data-seg="kind" role="radiogroup" aria-label="What for">
-          <button role="radio" data-value="mechanics">Mechanics</button>
-          <button role="radio" data-value="optics">Optics</button>
         </div>
-        <p class="note">Mechanics: bars, wheels, springs, water. Optics: lasers, lenses, crystals, solutions.</p>
+        <p class="note" id="kind-say"></p>
       </div>
     </div>
     <div id="sheet-inf-block">
@@ -672,6 +677,7 @@
 <div class="scrim" id="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
   <div class="sheet">
     <p id="confirm-text"></p>
+    <div id="confirm-list" class="group" hidden></div>
     <input class="field" id="confirm-input" type="text" hidden spellcheck="false" autocomplete="off">
     <div class="confirm-actions">
       <button class="pill-btn quiet" id="confirm-alt" hidden></button>

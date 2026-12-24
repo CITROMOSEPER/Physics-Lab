@@ -15,7 +15,7 @@ const MM = 10;                                  // mm in a grid step, in an opti
 const OPT_CATEGORIES = ['Light sources', 'Lenses and mirrors', 'Polarization', 'Spectra and waves', 'Solutions', 'Instruments', 'Surroundings'];
 const isOptics = (type) => !!TYPES[type]?.optics;
 /** Which kind of scene a part belongs to: 'optics', 'mechanics', or '' (either: a text). */
-const kindOf = (type) => (TYPES[type]?.optics ? 'optics' : TYPES[type]?.annotation ? '' : 'mechanics');
+// (the kind of scene a part belongs in: js/kinds.js, kindOf)
 
 /** A part's frame on the bench. */
 class OptFrame {
