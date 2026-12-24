@@ -62,6 +62,9 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
 - `OpticsWorld` (`js/optview.js`) stands in for the mechanics' `World`: worked out roughly at once (`OPT_LOW`), finely when nothing has changed for a moment.
   What an instrument reads is kept until then (`onceFor`).
 - The lab exercises follow the papers of a student lab. Those, and the reports, are the user's: nothing of them goes into the repository but the numbers.
+- The examples' measurements are done already: `js/optrows.js`, written by `python tests/rows.py`. Run it after a change to the light or to an example with a table
+  (`--check` only compares). A new example with a `table` gets its line of what comes of it in `RES` there.
+- Previews are worked out with `OPT_THUMB` and kept in the browser (`previewKept`), by the version, the colors and what is in the scene.
 - The keys of the optics parts are in `bindKeys` (`opt`).
 
 ## Files

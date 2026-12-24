@@ -1,6 +1,8 @@
 'use strict';
 // Measurements (optics): a table of readings, as in a student lab. Each column is a value of a part that can be set, or one it shows.
 // A row is written down by hand, or many by a sweep: one value goes from here to there, and everything is worked out anew each time.
+// dark: [a polarizer, a detector]: at every step the first is turned until the second shows the least light, as one does by hand. each:
+// [a part, a value of it to choose]: a sweep goes through its choices (objectives) instead of numbers. res: what came of it, in a line.
 // Under it the curve, and the straight line that fits it best. It is a part of the scene (settings.table), so it is saved and undone.
 
 /** Whatever a file says a table is → a valid one, or null. */
@@ -10,7 +12,8 @@ function validTable(t) {
   if (!cols.length) return null;
   const rows = (Array.isArray(t.rows) ? t.rows : []).filter(Array.isArray).slice(0, 400).map((r) => cols.map((_, i) => (Number.isFinite(r[i]) ? r[i] : null)));
   const w = t.sweep, sweep = w && Number.isInteger(w.i) && [w.a, w.b].every(Number.isFinite) ? { i: clamp(w.i, 0, 7), a: w.a, b: w.b, n: clamp(Math.round(w.n) || 11, 2, 200) } : null;
-  return { cols, rows, ...(t.fit ? { fit: 1 } : {}), ...(sweep ? { sweep } : {}) };
+  const two = (v) => (Array.isArray(v) && v.length === 2 && v.every((q) => typeof q === 'string' && q.length <= 64) ? v.slice() : null), dark = two(t.dark), each = two(t.each);
+  return { cols, rows, ...(typeof t.res === 'string' && t.res ? { res: t.res.slice(0, 160) } : {}), ...(dark ? { dark } : {}), ...(each ? { each } : {}), ...(t.fit ? { fit: 1 } : {}), ...(sweep ? { sweep } : {}) };
 }
 
 class Bench {
@@ -31,7 +34,7 @@ class Bench {
   get table() { return this.app.scene.settings.table || { cols: [], rows: [] }; }
   t(s) { return WB.l10n ? WB.l10n.t(s) : s; }
   change(fn) { const t = structuredClone(this.table); fn(t); this.app.scene.settings.table = validTable(t) || undefined; this.app.commit(); this.render(); }
-  part(id) { return this.app.scene.components.find((c) => c.id === id); }
+  part(id) { return (this.from || this.app.scene.components).find((c) => c.id === id); }
   def(col) { const c = this.part(col.id); return c ? (col.m ? TYPES[c.type].measures : TYPES[c.type].props)?.find((p) => p.key === col.k) : null; }
   unit(col) { const d = this.def(col); return (typeof d?.unit === 'function' ? d.unit(this.part(col.id).props) : d?.unit) || ''; }
   name(col) { const c = this.part(col.id), d = this.def(col); return d ? `${c.name || this.t(TYPES[c.type].name)} · ${this.t(d.label)}` : '?'; }
@@ -50,22 +53,34 @@ class Bench {
     const el = world.els.get(col.id), v = col.m ? d.get(el, world) : el.c.props[col.k];
     return Number.isFinite(v) ? +v.toPrecision(7) : null;
   }
-  write() { const w = this.app.world; if (!this.table.cols.length) return; w.ready(1); this.change((t) => { t.rows.push(t.cols.map((c) => this.read(c, w))); }); }
-  async sweep() {
-    const T = this.table, s = T.sweep; if (!s || !T.cols[s.i] || T.cols[s.i].m) return;
-    const col = T.cols[s.i], rows = [], run = (this.busy = Date.now()), S = this.app.scene, d = this.def(col), note = document.querySelector('#bn-note');
-    this.render();
-    for (let i = 0; i < s.n && this.busy === run; i++) {
-      const v = clamp(s.a + ((s.b - s.a) * i) / (s.n - 1), d.min ?? -1e12, d.max ?? 1e12);
-      const world = new OpticsWorld({ ...S, components: S.components.map((c) => (c.id === col.id ? { ...c, props: { ...c.props, [col.k]: v } } : c)) });
-      world.t = this.app.world.t; world.ready(1);
-      rows.push(T.cols.map((c) => this.read(c, world)));
-      note.textContent = `${i + 1} / ${s.n}`;
-      if (i % 3 === 2 || i === s.n - 1) { this.live = { ...T, rows }; this.draw(); }
+  write() { const w = this.app.world; if (!this.table.cols.length) return; w.ready(1); this.change((t) => { delete t.res; t.rows.push(t.cols.map((c) => this.read(c, w))); }); }
+  /** One reading after another, as the table says; each(row, k, of) after every one. false from it: enough. */
+  static async run(S, T, time, read, each) {
+    const s = T.sweep, pick = T.each && S.components.find((c) => c.id === T.each[0]), opts = pick && TYPES[pick.type].props.find((p) => p.key === T.each[1])?.options;
+    const col = s && T.cols[s.i], part = col && S.components.find((c) => c.id === col.id), d = part && TYPES[part.type].props.find((p) => p.key === col.k), n = opts ? opts.length : s ? s.n : 0;
+    const world = (list) => { const w = new OpticsWorld({ ...S, components: list }); w.t = time; w.ready(1); return w; }, put = (list, id, k, v) => list.map((c) => (c.id === id ? { ...c, props: { ...c.props, [k]: v } } : c));
+    for (let i = 0; i < n; i++) {
+      let list = opts ? put(S.components, pick.id, T.each[1], opts[i]) : put(S.components, part.id, col.k, clamp(s.a + ((s.b - s.a) * i) / (n - 1), d?.min ?? -1e12, d?.max ?? 1e12)), w = null;
+      if (T.dark) {              // three readings give the whole cos² curve, and so its darkest angle
+        const [a, det] = T.dark, P = (x) => { const v = world(put(list, a, 'a', x)); return TYPES[S.components.find((c) => c.id === det).type].measures.find((m) => m.key === 'P').get(v.els.get(det), v); };
+        const p0 = P(0), p1 = P(45), p2 = P(90), m = (p0 + p2) / 2; let x = (Math.atan2(p1 - m, p0 - m) / 2) * (180 / Math.PI) + 90;
+        list = put(list, a, 'a', Math.round((((x % 180) + 180) % 180) * 10) / 10);
+      }
+      w = world(list);
+      if (each(T.cols.map((c) => read(c, w)), i, n) === false) return;
       await new Promise((r) => setTimeout(r));
     }
+  }
+  async sweep() {
+    const T = this.table, run = (this.busy = Date.now()), rows = [], note = document.querySelector('#bn-note');
+    this.render();
+    await Bench.run(this.app.scene, T, this.app.world.t, (c, w) => this.read(c, w), (row, i, n) => {
+      if (this.busy !== run) return false;
+      rows.push(row); note.textContent = `${i + 1} / ${n}`;
+      if (i % 3 === 2 || i === n - 1) { this.live = { ...T, rows }; this.draw(); }
+    });
     const done = this.busy === run; this.busy = 0; this.live = null; note.textContent = '';
-    if (done) this.change((t) => { t.rows = rows; }); else this.render();
+    if (done && rows.length) this.change((t) => { t.rows = rows; delete t.res; }); else this.render();
   }
   /** The straight line through a column of points: { k, b, r2 }. */
   static fit(P) {
@@ -99,10 +114,24 @@ class Bench {
     if (T.cols.length) host.appendChild(tb);
     q('#bn-empty').hidden = !!T.cols.length;
     q('#bn-add').disabled = q('#bn-clear').disabled = !T.cols.length; q('#bn-csv').disabled = !T.rows.length;
+    // how it was measured, in words
+    const how = q('#bn-how'), steps = [], say = (s, ...a) => a.reduce((t, x, i) => t.replace(`{${i}}`, x), this.t(s)), num = (v) => +v.toPrecision(5), sc = T.sweep && T.cols[T.sweep.i], pc = T.each && this.part(T.each[0]), pd = pc && TYPES[pc.type].props.find((p) => p.key === T.each[1]);
+    how.textContent = '';
+    if (T.cols.length > 1 && (sc || pd)) {
+      if (pd) steps.push(say('Choose, one after the other, {0}: {1}.', `${pc.name || ''} · ${this.t(pd.label)}`, Object.values(pd.names).map((s) => this.t(s)).join(', ')));
+      else steps.push(say('Set {0} to {1}, and at every step a little further, up to {2}: {3} steps.', this.name(sc), `${num(T.sweep.a)} ${this.unit(sc)}`.trim(), `${num(T.sweep.b)} ${this.unit(sc)}`.trim(), T.sweep.n));
+      if (T.dark && this.part(T.dark[0]) && this.part(T.dark[1])) steps.push(say('Each time, turn {0} until {1} shows the least light.', this.part(T.dark[0]).name, this.part(T.dark[1]).name));
+      steps.push(say('Read {0}, and press “Write down now”: that is one row.', T.cols.filter((c) => c !== sc).map((c) => this.name(c)).join(', ')));
+      if (T.fit) steps.push(this.t('The points lie on a line: its slope is what you are after.'));
+      steps.push(this.t('Or press “Measure them all”: it does the same by itself.'));
+      const ol = document.createElement('ol'); for (const s of steps) { const li = document.createElement('li'); li.textContent = s; ol.appendChild(li); } how.appendChild(ol);
+    }
+    q('#bn-how-box').hidden = !steps.length;
+    q('#bn-res').textContent = T.res || ''; q('#bn-res-box').hidden = !T.res;
     // the sweep
     const set = T.cols.map((c, i) => [c, i]).filter(([c]) => !c.m && this.def(c)), s = T.sweep, sw = q('#bn-sweep'); sw.textContent = '';
-    q('#bn-sweeps').hidden = !set.length;
-    if (set.length) {
+    q('#bn-sweeps').hidden = !set.length && !pd; q('#bn-sweep').hidden = !!pd;
+    if (set.length && !pd) {
       const now = s && set.some(([, i]) => i === s.i) ? s : { i: set[0][1], a: 0, b: 10, n: 11 }, col = T.cols[now.i], u = this.unit(col), put = (k, v) => this.change((t) => { t.sweep = { ...now, [k]: v }; });
       if (now !== s) { this.app.scene.settings.table = validTable({ ...T, sweep: now }); }
       app.row(sw, 'Value', app.dropdown(set.map(([c, i]) => ({ value: i, label: this.name(c) })), now.i, (i) => put('i', +i)));
@@ -122,15 +151,30 @@ class Bench {
     }
     this.draw();
   }
+  /** The chart as a picture for the sheet on the board (and in previews, where the parts are not the open scene's). */
+  picture(T, comps, W, H, ink, muted) {
+    const key = [W, H, ink, muted, WB.l10n?.lang, JSON.stringify(T), comps.map((c) => c.name).join()].join('|');
+    this.pics ||= new Map(); let cv = this.pics.get(key);
+    if (cv) return cv;
+    cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d', { willReadFrequently: true }), k = Math.max(1, W / 420); ctx.setTransform(k, 0, 0, k, 0, 0);
+    this.from = comps; const at = this.at; this.at = null;
+    try { this.paint(ctx, W / k, H / k, T || { cols: [], rows: [] }, muted); } finally { this.from = null; this.at = at; }
+    if (this.pics.size > 12) this.pics.delete(this.pics.keys().next().value);
+    this.pics.set(key, cv); return cv;
+  }
   draw() {
     if (!this.open) return;
-    const T = this.live || this.table, cv = document.querySelector('#bn-canvas'), ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+    const cv = document.querySelector('#bn-canvas'), ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim(), ink = v('--ink-2'), grid = v('--scope-grid'), font = (s, w = 500) => `${w} ${s}px ${SCOPE_FONT}`;
+    this.paint(ctx, W, H, this.live || this.table);
+  }
+  paint(ctx, W, H, T, soft) {
+    const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim(), ink = soft || v('--ink-2'), grid = v('--scope-grid'), font = (s, w = 500) => `${w} ${s}px ${SCOPE_FONT}`;
     ctx.font = font(12); ctx.fillStyle = ink; ctx.textBaseline = 'middle';
     const Y = this.shown(T), pts = Y.map((i) => T.rows.filter((r) => r[0] !== null && r[i] !== null).map((r) => [r[0], r[i]]));
-    const flat = pts.flat(); if (!flat.length) { ctx.textAlign = 'center'; ctx.fillText(this.t('The first column goes along the bottom, the others up'), W / 2, H / 2); return; }
+    const flat = pts.flat(); if (!flat.length) { ctx.textAlign = 'center'; ctx.fillText(this.t('Nothing written down yet'), W / 2, H / 2); return; }
     const units = [...new Set(Y.map((i) => this.unit(T.cols[i])))], L = 64, R = units.length > 1 ? 64 : 18, top = 12, bot = 40, pw = W - L - R, ph = H - top - bot;
     const range = (a) => { let lo = Math.min(...a), hi = Math.max(...a); if (hi - lo < 1e-9 * Math.max(1, Math.abs(hi))) { lo -= Math.abs(lo) * 0.1 || 1; hi += Math.abs(hi) * 0.1 || 1; } const s = niceCeil((hi - lo) / 5); return [Math.floor(lo / s + 1e-9) * s, Math.ceil(hi / s - 1e-9) * s, s]; };
     const X = range(flat.map((p) => p[0])), U = units.map((u) => range(pts.flatMap((p, k) => (this.unit(T.cols[Y[k]]) === u ? p.map((q) => q[1]) : [])))), x = (a) => L + ((a - X[0]) / (X[1] - X[0])) * pw, y = (b, k) => top + ph - ((b - U[k][0]) / (U[k][1] - U[k][0])) * ph;

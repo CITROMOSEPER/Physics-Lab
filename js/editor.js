@@ -58,7 +58,7 @@ const ICON_PROPS = { block: { w: 0.32, h: 0.22 }, wheel: { r: 0.12 }, gear: { n:
   lens: { f: 13, D: 22 }, doublet: { f: 34, D: 22 }, mirror: { D: 20 }, curved: { f: 16, D: 22 }, splitter: { D: 20 }, polarizer: { D: 14 }, wave: { D: 14 }, filter: { D: 18 }, grating: { D: 18 }, screen: { w: 18 }, film: { D: 18, wedge: 20 }, slab: { w: 9, h: 24 }, prism: { L: 24 }, object: { h: 16 }, crystal: { w: 20, h: 16 } };
 
 /** The box of a part by itself, without the picture it shows beside it (an instrument in optics). */
-const ownBox = (c) => (TYPES[c.type].instrument ? boxAround(optCorners(c)) : worldBox(c));
+const ownBox = (c) => (TYPES[c.type].instrument && !TYPES[c.type].sheet ? boxAround(optCorners(c)) : worldBox(c));
 
 /** What the parts draw with: lines and shapes in the board's colours, in grid steps. */
 function makeG(ctx, C, o = {}) {
@@ -641,7 +641,7 @@ class Editor {
     if (!d.moved && d.sx !== undefined && Math.hypot(sx - d.sx, sy - d.sy) > thresh) {
       d.moved = true;
       clearTimeout(this.holdT);
-      if (d.kind === 'move') this.beginMove(d, e.altKey);
+      if (d.kind === 'move') { this.beginMove(d, e.altKey); if (this.app.optics && this.drag) d.beams = this.beamsNow(new Set(d.pts.map((q) => q.o.c))); }
       else if (d.kind === 'turn') { d.sel = null; this.beginTurn(d); }
       else if (d.kind === 'joint') this.beginJoint(d, e.altKey);
       else if (d.kind === 'pull') { if (!this.app.grab(d.target, d.wx, d.wy)) { this.drag = null; return; } }
@@ -846,7 +846,7 @@ class Editor {
         if (tapped) {
           const [wx, wy] = this.toWorld(d.sx, d.sy), c = d.kind === 'joint' ? this.hitComp(wx, wy, d.touch) || d.target : d.target;
           if (d.kind === 'joint' && !this.sel.has(c.id)) { this.sel = this.app.withGroups(new Set([c.id])); this.app.selectionChanged(); }
-          if (TYPES[c.type].handle?.(c, wx, wy, (d.touch ? 12 : 3) / this.scale)) { this.app.turnTap(c); return; }
+          if (TYPES[c.type].handle?.(c, wx, wy, (d.touch ? 12 : 3) / this.scale)) { if (TYPES[c.type].opens) this.app[TYPES[c.type].opens](); else this.app.turnTap(c); return; }
           this.doubleTap(d, wx, wy, c);
         }
         return;
@@ -872,7 +872,7 @@ class Editor {
   /** The second of two quick taps at one spot: edit what is there, or paste on empty board. */
   doubleTap(d, wx, wy, target) {
     if (!this.secondTap(d)) return false;
-    if (target && target.type) { this.app.editComponent(target); return true; }
+    if (target && target.type) { if (TYPES[target.type].opens) this.app[TYPES[target.type].opens](); else this.app.editComponent(target); return true; }
     if (!target && this.app.canPaste()) { this.app.paste({ at: [wx, wy] }); return true; }
     return false;
   }
@@ -1017,7 +1017,7 @@ class Editor {
   snapPoint(x, y, skip, free) {
     this.snapTo = null;
     if (free) return [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
-    if (this.app.optics) return [Math.round(x * 2) / 2, Math.round(y * 2) / 2];      // (on a bench nothing is joined: whole and half steps)
+    if (this.app.optics) return this.snapBench(x, y, skip);
     const r = Math.min(0.9, 13 / this.scale), comps = this.app.scene.components;
     let best = null, d = r;
     for (const c of comps) {
@@ -1040,6 +1040,37 @@ class Editor {
       return best.slice();
     }
     return [gx, gy];
+  }
+  /* On an optical bench: whole millimetres; but near a beam, onto it, and near the middle of another part, in line with it (the thin
+     lines show with what). Shift: anywhere. */
+  snapBench(x, y, skip) {
+    const r = 5 / this.scale, mm = (v) => Math.round(v * 10) / 10;
+    this.guides = []; this.snapTo = null;
+    // (the beams as they were when the move began: what is moved changes its own)
+    const beams = this.drag?.beams || this.beamsNow(skip);
+    let best = null, d = r;
+    for (const s of beams) { const q = segDist([x, y], s[0], s[1]); if (q < d) { d = q; best = s; } }
+    if (best) {
+      const [[ax, ay], [bx, by]] = best, L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, t = clamp((mm(x) - ax) * ux + (mm(y) - ay) * uy, 0, L);
+      this.guides.push([ax, ay, bx, by]);
+      return [+(ax + ux * t).toFixed(4), +(ay + uy * t).toFixed(4)];
+    }
+    let gx = mm(x), gy = mm(y), dx = r, dy = r, atX = null, atY = null;
+    for (const c of this.app.scene.components) {
+      if (skip?.has(c) || !TYPES[c.type]?.optics || TYPES[c.type].sheet) continue;
+      if (Math.abs(c.x - x) < dx) { dx = Math.abs(c.x - x); atX = c; }
+      if (Math.abs(c.y - y) < dy) { dy = Math.abs(c.y - y); atY = c; }
+    }
+    if (atX) gx = atX.x;
+    if (atY) gy = atY.y;
+    if (atX) this.guides.push([gx, atX.y, gx, gy]);
+    if (atY) this.guides.push([atY.x, gy, gx, gy]);
+    return [gx, gy];
+  }
+  /** The middle of every beam on the bench, but those that come from the parts in skip: [[[x, y], [x, y]]…]. */
+  beamsNow(skip) {
+    const own = [...(skip || [])].map((c) => c.id);
+    return (this.app.world?.light?.chiefs || []).filter((q) => q.p > 0.02 && !q.b.tint && !own.some((id) => String(q.b.root).startsWith(id))).slice(0, 400).map((q) => [[q.P[0] / MM, -q.P[1] / MM], [q.Q[0] / MM, -q.Q[1] / MM]]).filter(([a, b]) => dist2(a, b) > 0.05);
   }
   /** A gear beside another of the same module: just as far as meshes. (Or in a ring.) */
   snapGear(c, x, y, skip, free) {
@@ -1071,6 +1102,7 @@ class Editor {
     const skip = new Set(d.pts.map((q) => q.o.c)), P = c0.o.P, alone = d.sel.size === 1;
     if (TYPES[t.type].annotation) { this.snapTo = null; return [Math.round(P[0][0] + rx) - P[0][0], Math.round(P[0][1] + ry) - P[0][1]]; }       // (a text joins nothing: whole steps, as in Circuit Lab)
     if (TYPES[t.type].drawn) { this.snapTo = null; return [Math.round(rx * 2) / 2, Math.round(ry * 2) / 2]; }
+    if (this.app.optics) { const s = this.snapBench(P[0][0] + rx, P[0][1] + ry, skip); return [s[0] - P[0][0], s[1] - P[0][1]]; }
     if (alone && TYPES[t.type].gear) { const g = this.snapGear(t, P[0][0] + rx, P[0][1] + ry, skip); if (g) return [g[0] - P[0][0], g[1] - P[0][1]]; }
     if (alone) for (const p of P) { const s = this.snapPoint(p[0] + rx, p[1] + ry, skip); if (this.snapTo) return [s[0] - p[0], s[1] - p[1]]; }
     this.snapTo = null;
@@ -1387,7 +1419,10 @@ class Editor {
     const pattern = o.grid === undefined ? this.app.settings.gridStyle : o.grid ? 'dots' : 'none', s = this.scale, C = this.colors;
     if (pattern !== 'dots' && pattern !== 'lines') return;
     let step = 1;
-    while (step * s < (pattern === 'lines' ? 12 : 9)) step *= 5;
+    const fine = this.app.optics, least = pattern === 'lines' ? 12 : 9;
+    if (fine) step = [0.1, 0.5, 1, 5, 25, 125].find((q) => q * s >= least) || 125;           // (1 mm, 5 mm, 10 mm…)
+    else while (step * s < least) step *= 5;
+    const every = step === 0.5 ? 2 : step === 0.1 ? 10 : 5, big = (v) => Math.round(v / step) % every === 0;
     let [x0, y0] = this.toWorld(0, 0), [x1, y1] = this.toWorld(o.W, o.H);
     if (page && !(o.live && board.offPage)) { x0 = Math.max(x0, page.x); y0 = Math.max(y0, page.y); x1 = Math.min(x1, page.x + page.w); y1 = Math.min(y1, page.y + page.h); }
     ctx.beginPath();
@@ -1397,7 +1432,7 @@ class Editor {
       for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) {
         const px = x * s + this.ox;
         for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
-          const rr = x % (step * 5) === 0 && y % (step * 5) === 0 ? r * 1.4 : r;
+          const rr = big(x) && big(y) ? r * 1.4 : fine && step < 1 ? r * 0.7 : r;
           ctx.rect(px - rr / 2, y * s + this.oy - rr / 2, rr, rr);
         }
       }
@@ -1528,6 +1563,7 @@ class Editor {
       const t = `${-(d.comp ? d.comp.rot || 0 : d.now) || 0}°`, [x, y] = d.to;
       ctx.save(); ctx.font = `600 ${13 / s}px ${FONT}`; const w = ctx.measureText(t).width; ctx.fillStyle = C.accent; ctx.beginPath(); ctx.roundRect(x + 14 / s, y - 28 / s, w + 12 / s, 21 / s, 7 / s); ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t, x + 20 / s, y - 17 / s); ctx.restore();
     }
+    if (app.optics && this.guides?.length && (this.placing || (d?.moved && d.kind === 'move'))) { ctx.save(); ctx.setLineDash([5 / s, 4 / s]); ctx.strokeStyle = C.accent; ctx.lineWidth = 1 / s; for (const [a, b, c, e] of this.guides) { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, e); ctx.stroke(); } ctx.restore(); }
     const ring = (x, y) => { ctx.beginPath(); ctx.arc(x, y, Math.max(0.42, 10 / s), 0, Math.PI * 2); ctx.strokeStyle = C.accent; ctx.lineWidth = 2 / s; ctx.stroke(); };
     if (!d && this.hoverJoint && this.mouse.inside) ring(this.hoverJoint.x, this.hoverJoint.y);
     if ((this.placing || (d?.moved && (d.kind === 'move' || d.kind === 'joint'))) && this.snapTo) ring(...this.snapTo);
@@ -1758,6 +1794,7 @@ class Editor {
     }
     const g = makeG(ctx, colors, { lw: Math.max(0.1, 1.4 / s) });
     const bench = data.kind === 'optics' ? new OpticsWorld({ components: comps, settings: opticsSettings(data.settings || {}) }) : null;
+    if (bench) bench.thumb = true;
     if (bench) try { drawLight(g, bench.ready(0), { rays: 5, pol: bench.scene.settings.pol, px: 1.2 / s }); } catch (e) { console.error(e); }
     for (const c of Editor.prototype.ordered(comps)) { ctx.save(); try { TYPES[c.type].draw(g, c, pointsOf(c), bench?.els.get(c.id) || null); } catch { /* ignore */ } ctx.restore(); }
     if (bench) { g.ink = colors.fg; Editor.prototype.drawCards.call({ sel: null, colors }, g, comps, (c) => bench.els.get(c.id)); }

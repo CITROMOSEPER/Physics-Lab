@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 
 sys.stdout.reconfigure(encoding="utf-8")                 # (a Windows console's own code page has no −)
 root = Path(__file__).resolve().parent.parent
-code = "const FONT = 'sans-serif';\n" + "\n".join((root / "js" / f"{n}.js").read_text(encoding="utf-8") for n in ("util", "physics", "grains", "parts", "build", "loads", "graph", "icons", "optics", "chem", "optparts", "optview", "microscope", "examples", "optexamples"))
+code = "const FONT = 'sans-serif';\n" + "\n".join((root / "js" / f"{n}.js").read_text(encoding="utf-8") for n in ("util", "physics", "grains", "parts", "build", "loads", "graph", "icons", "optics", "chem", "optparts", "optview", "microscope", "examples", "optrows", "optexamples"))
 code = code.replace("'use strict';", "")
 examples = """
 

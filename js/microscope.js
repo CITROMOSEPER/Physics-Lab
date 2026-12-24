@@ -36,8 +36,8 @@ function fft2(re, im, n, back) {
 const bessel1 = (x) => { let s = 0; const n = 24; for (let i = 0; i < n; i++) { const t = (Math.PI * (i + 0.5)) / n; s += Math.cos(t - x * Math.sin(t)); } return Math.abs(x) > 20 ? Math.sqrt(2 / (Math.PI * Math.abs(x))) * Math.cos(Math.abs(x) - (3 * Math.PI) / 4) * Math.sign(x) : s / n; };
 const LIGHTS = { white: ['White', [610, 545, 455], [1, 1, 1]], red: ['Red', [630, 630, 630], [1, 0.08, 0.05]], green: ['Green', [546, 546, 546], [0.15, 1, 0.1]], blue: ['Blue', [450, 450, 450], [0.12, 0.2, 1]] };
 const micro = (p) => { const [m, na, n] = OBJECTIVES[p.obj], l = p.light === 'white' ? 550 : LIGHTS[p.light][1][0]; return { m, na, n, l, d: l / 1000 / (2 * na), field: 20000 / m, deep: (n * l) / 1000 / (na * na) + (n * 100) / (m * 10 * na) }; };
-function microPicture(p) {
-  const M = micro(p), N = 256, f = SURFACES[p.what][1](p), W = M.field, px = W / (N * 0.8), out = [], [, lams, tint] = LIGHTS[p.light], R = [0, 1, 2].map(() => new Float64Array(N * N)), K = 3;
+function microPicture(p, quick) {
+  const M = micro(p), N = quick ? 128 : 256, f = SURFACES[p.what][1](p), W = M.field, px = W / (N * 0.8), out = [], [, lams, tint] = LIGHTS[p.light], R = [0, 1, 2].map(() => new Float64Array(N * N)), K = quick ? 1 : 3;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) {
     const v = f(p.sx + (i - N / 2 + (a + 0.5) / K) * px, p.sy - (j - N / 2 + (b + 0.5) / K) * px), o = j * N + i;
     for (let c = 0; c < 3; c++) R[c][o] += (typeof v === 'number' ? v : v[c]) / (K * K);
@@ -69,7 +69,7 @@ function microPicture(p) {
   ctx.putImageData(I, 0, 0);
   return cv;
 }
-const microView = (el) => { const p = el.c.props, k = JSON.stringify([p.what, p.obj, p.light, p.how, p.focus, p.sx, p.sy, p.grain, p.seed]); if (el.micro?.k !== k) el.micro = { k, cv: microPicture(p) }; return el.micro.cv; };
+const microView = (el) => { const p = el.c.props, quick = !!el.world?.thumb, k = JSON.stringify([quick, p.what, p.obj, p.light, p.how, p.focus, p.sx, p.sy, p.grain, p.seed]); if (el.micro?.k !== k) el.micro = { k, cv: microPicture(p, quick) }; return el.micro.cv; };
 opt({
   type: 'microscope', name: 'Microscope', cat: 'Instruments', prefix: 'M', desc: 'Looks at a surface: how much it shows is decided by its objective’s aperture', size: () => [-22, 22, 26], instrument: true,
   box: (c) => { const q = optCorners(c), b = cardBox(c); return boxAround(b ? [...q, [b[0], b[1]], [b[0] + b[2], b[1] + b[3]]] : q); },

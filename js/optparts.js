@@ -458,6 +458,7 @@ opt({
   },
   look(g, p, u) { g.roundRect(-0.12, -u(18), 0.24, u(36), 0.06, g.fg, g.print ? g.bg : mix(g.bg, '#ff9f0a', 0.35)); mount(g, u(18)); dial(g, 0, 0, 0.5, p.a, g.muted); },
   label: (c) => SAMPLES[c.props.what][0], words: true,
+  measures: [{ key: 'R', label: 'Greatest retardation', unit: 'nm', get: (el) => { const p = el.c.props, f = sampleAt(p); let m = 0; for (let i = -60; i <= 60; i++) for (let j = -60; j <= 60; j++) { const q = f(i * 0.4 * p.zoom, j * 0.4 * p.zoom); if (q) m = Math.max(m, Math.abs(q[0])); } return m; } }],
 });
 
 /* ================= spectra and waves ================= */

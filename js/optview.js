@@ -2,6 +2,7 @@
 // An optics scene at work: the bench put together and solved (OpticsWorld, in the mechanics' World's place), the light drawn on the
 // board, and the instruments: a screen, a detector, a polarimeter, a spectrometer. (The microscope: js/microscope.js.)
 
+const OPT_THUMB = { net: 13, lamp: 7, px: 56, rough: 4 };                  // (a preview's)
 const OPT_LOW = { net: 13, lamp: 9, px: 80, rough: 2.5 }, OPT_HIGH = { net: 41, lamp: 25, px: 210, rough: 1 };
 
 class OpticsWorld {
@@ -27,7 +28,7 @@ class OpticsWorld {
   ready(level = this.level) {
     if (this.at !== this.t) this.put();
     if (this.solved === null || this.solved < level) {
-      const t0 = performance.now(), slow = this.slow || 1, q = level ? { ...OPT_HIGH, net: slow > 2 ? 25 : 41, px: slow > 2 ? 130 : 210 } : OPT_LOW;
+      const t0 = performance.now(), slow = this.slow || 1, q = level ? { ...OPT_HIGH, net: slow > 2 ? 25 : 41, px: slow > 2 ? 130 : 210 } : this.thumb ? OPT_THUMB : OPT_LOW;
       try { this.light.solve(q); this.error = null; } catch (e) { console.error('following the light', e); this.error = e.message; }
       this.solved = level; this.empty = null; this.version++;
       if (level) this.slow = (performance.now() - t0) / 150;
@@ -115,6 +116,7 @@ const CARD = (size) => [{ key: 'show', label: 'Show it on the board', type: 'boo
 /** [x, y, w, h] of a card on the board, or null. */
 function cardBox(c) {
   const d = TYPES[c.type], p = c.props;
+  if (d.sheet) { const [w, h] = d.cardSize(p); return [c.x - w / 2, c.y - h / 2, w, h]; }
   if (!d.card || !p.show) return null;
   const [w, h] = d.cardSize(p), b = boxAround(optCorners(c));
   return [p.cx || p.cy ? c.x + p.cx - w / 2 : c.x - w / 2, p.cx || p.cy ? c.y + p.cy - h / 2 : b[1] - h - 1.2, w, h];
@@ -222,6 +224,25 @@ instrument({
     g.text('nm', R, T, { size: 0.5, color: g.muted, align: 'right' });
   },
   measures: [{ key: 'l', label: 'Highest at', unit: 'nm', get: peakOf }, { key: 'P', label: 'Light on it', unit: 'mW', get: (el) => specIn(el).P }],
+});
+
+/* The measurements (js/bench.js) as a sheet on the board: the curve, and what comes of it. Its button opens the table. */
+const SHEET_PILL = (b) => [b[0] + b[2] - 4.7, b[1] + 0.35, 4.3, 1.1];
+opt({
+  type: 'sheet', name: 'Measurement sheet', cat: 'Instruments', desc: 'Your measurements on the board: the curve, and a button for the table', turns: false, sheet: true, opens: 'openBench',
+  size: (p) => [(-p.cs * MM) / 2, (p.cs * MM) / 2, (p.cs * 0.66 * MM) / 2], props: [{ key: 'cs', label: 'Its size', type: 'range', def: 16, min: 8, max: 40, step: 0.5 }],
+  build() {},
+  draw(g, c, P, el) { if (el?.world) return; const [x, y, w, h] = cardBox(c); cardFrame(g, x, y, w, h, false); g.poly([[0.1, 0.8], [0.3, 0.55], [0.5, 0.6], [0.7, 0.3], [0.9, 0.2]].map(([u, v]) => [x + u * w, y + v * h]), g.print ? g.fg : '#0a84ff'); g.line(x + w * 0.08, y + h * 0.88, x + w * 0.92, y + h * 0.88, g.fg); },
+  cardSize: (p) => [p.cs, p.cs * 0.66],
+  handle: (c, x, y, r) => inBox(SHEET_PILL(cardBox(c)), x, y, r),
+  card(g, c, el, b) {
+    const [x, y, w, h] = b, T = el.world.scene.settings.table, t = (s) => (WB.l10n ? WB.l10n.t(s) : s), ctx = g.ctx, ink = g.ink || g.fg, res = T?.res, H = h - 1.9 - (res ? 1.2 : 0.3), k = 34;
+    cardFrame(g, x, y, w, h, false);
+    g.text(t('Measurements'), x + 0.7, y + 0.95, { size: 0.8, align: 'left', color: ink });
+    const q = SHEET_PILL(b); ctx.beginPath(); ctx.roundRect(...q, 0.55); ctx.fillStyle = '#0a84ff'; ctx.fill(); g.text(t('Open'), q[0] + q[2] / 2, q[1] + q[3] / 2 + 0.03, { size: 0.62, color: '#fff' });
+    if (window.app?.bench) ctx.drawImage(app.bench.picture(T, el.world.scene.components, Math.round((w - 0.6) * k), Math.round(H * k), ink, g.muted), x + 0.3, y + 1.7, w - 0.6, H);
+    if (res) g.text(res, x + w / 2, y + h - 0.62, { size: Math.min(0.66, (w - 1) / textW(res, 1)), color: ink });
+  },
 });
 
 /* ================= the light on the board ================= */

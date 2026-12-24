@@ -828,3 +828,7 @@ body.opt-still #btn-run, body.opt-still #btn-step, body.opt-still #btn-reset, bo
 #bn-sweep { padding: 6px 10px; }
 @media (max-width: 480px) { body.optics #btn-step, body.optics #bar-sim .sep { display: none; } }
 @media (max-width: 760px) { #bn-body { grid-template-columns: minmax(0, 1fr); } #bn-right { order: 0; } #ex-kind button { padding: 0 8px; } }
+#bn-how ol { margin: 0; padding: 10px 14px 10px 30px; font-size: 0.875rem; line-height: 1.45; }
+#bn-how li + li { margin-top: 6px; }
+#bn-res { margin: 0; padding: 12px 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.g-icon img.kept { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; border-radius: inherit; }

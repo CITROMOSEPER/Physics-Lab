@@ -2049,7 +2049,7 @@ class App {
     this.row(s, 'Rays from a lamp', this.dropdown([3, 5, 9, 17].map((v) => ({ value: v, label: String(v) })), cs.rays, (v) => set('rays', +v)));
     this.row(s, 'Show the polarization', this.toggle(cs.pol, (v) => set('pol', v))).title = 'On each beam: the way its field vibrates, seen against the light';
     this.row(s, 'Follow weak reflections', this.toggle(cs.ghosts, (v) => set('ghosts', v))).title = 'Every glass surface throws back a few percent';
-    const tip = document.createElement('div'); tip.className = 'itip'; tip.textContent = 'One grid step is 10 mm. The bench is seen from above.'; s.appendChild(tip);
+    const tip = document.createElement('div'); tip.className = 'itip'; tip.textContent = 'The bench is seen from above. Parts snap to whole millimetres, to beams and into line with each other; with Shift, to nothing.'; s.appendChild(tip);
   }
   openBench() { this.openSheet('#bench'); this.bench.render(); }
   updateLive() {
@@ -2404,7 +2404,7 @@ class App {
       if (first) { const h = document.createElement('h3'); h.textContent = first; host.appendChild(h); }
       const tile = document.createElement('div'); tile.className = 'g-tile';
       const icon = document.createElement('button'); icon.className = 'g-icon'; icon.setAttribute('aria-label', 'Open: ' + ex.name);
-      if (ex.optics) { const c = document.createElement('canvas'); icon.appendChild(c); late.push(() => c.replaceWith(this.previewCanvas(this.exampleData(ex)))); } else icon.appendChild(this.previewCanvas(this.exampleData(ex)));
+      if (ex.optics) { const c = document.createElement('canvas'); c.width = 360; c.height = 270; icon.appendChild(c); late.push({ at: icon, go: async () => c.replaceWith(await this.previewKept(this.exampleData(ex))) }); } else icon.appendChild(this.previewCanvas(this.exampleData(ex)));
       const name = document.createElement('span'); name.className = 'g-name'; name.textContent = ex.name;
       const desc = document.createElement('span'); desc.className = 'g-desc'; desc.textContent = ex.desc || '';
       icon.onclick = () => { this.closeSheet('#examples'); this.loadExample(ex); };
@@ -2412,8 +2412,13 @@ class App {
       host.appendChild(tile);
     }
     this.openSheet('#examples');
-    // (their light is worked out one after the other: the window opens at once)
-    const go = this.exRun = {}, next = () => { if (this.exRun !== go || !late.length) return; late.shift()(); setTimeout(next); }; setTimeout(next, 30);
+    // Their light is worked out one after the other, what is in sight first: the window opens at once.
+    const go = this.exRun = {}, next = async () => {
+      if (this.exRun !== go || !late.length || !$('#examples').classList.contains('open')) return;
+      const box = host.getBoundingClientRect(), k = late.findIndex((q) => { const r = q.at.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; });
+      await late.splice(Math.max(0, k), 1)[0].go(); setTimeout(next);
+    };
+    setTimeout(next, 30);
   }
   loadExample(ex) {
     Live.stop();
@@ -2434,7 +2439,23 @@ class App {
     c.style.background = bg;
     return c;
   }
+  /* Previews of optics scenes are kept (in this browser), by what is in them and the colours: working out their light takes a while. */
+  async previewKept(d) {
+    if (d.kind !== 'optics') return this.previewCanvas(d);
+    const bg = this.canvasColor(), text = $('#app-version').textContent + bg + (WB.l10n?.lang || '') + JSON.stringify([d.components.map((c) => ({ ...c, id: 0 })), d.settings]);      // (an example's parts get new ids every time)
+    let h = 2166136261, k = 5381; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); h = Math.imul(h ^ c, 16777619); k = (Math.imul(k, 33) + c) | 0; }
+    const key = (h >>> 0).toString(36) + (k >>> 0).toString(36);
+    this.thumbs ||= (async () => new Map((await Store.kv.get('previews')) || []))();
+    const all = await this.thumbs, had = all.get(key);
+    if (had) { all.delete(key); all.set(key, had); const im = new Image(); im.src = had; im.alt = ''; im.style.background = bg; im.className = 'kept'; return im; }
+    const c = this.previewCanvas(d);
+    all.set(key, c.toDataURL('image/webp', 0.85));
+    while (all.size > 300) all.delete(all.keys().next().value);
+    clearTimeout(this.thumbsT); this.thumbsT = setTimeout(() => Store.kv.set('previews', [...all]), 1500);
+    return c;
+  }
   async previewOf(d) {
+    if (d.kind === 'optics' && !d.pictures?.length) return this.previewKept(d);
     const imgs = new Map();
     for (const p of d.pictures || []) {
       const src = d.images && d.images[p.img];
@@ -2828,14 +2849,15 @@ class App {
       if (e.altKey || open) return;
       if (e.shiftKey && (k === 'n' || k === 'l')) { e.preventDefault(); this.closeMenus(); if (k === 'n') this.openSheets('new'); else this.ACTIONS['open-link'](); return; }
       if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { ed.spaceDown = true; this.spaceUsed = false; ed.cv.classList.add('panning'); } return; }
+      const small = this.optics ? 0.1 : 0.5;          // (on a bench a millimetre)
       switch (e.key) {
         case 'Delete': case 'Backspace':
           if (ed.sel.size) { e.preventDefault(); this.deleteSelection(); }
           return;
-        case 'ArrowLeft': e.preventDefault(); this.nudge(e.shiftKey ? -1 : -0.5, 0); return;
-        case 'ArrowRight': e.preventDefault(); this.nudge(e.shiftKey ? 1 : 0.5, 0); return;
-        case 'ArrowUp': e.preventDefault(); this.nudge(0, e.shiftKey ? -1 : -0.5); return;
-        case 'ArrowDown': e.preventDefault(); this.nudge(0, e.shiftKey ? 1 : 0.5); return;
+        case 'ArrowLeft': e.preventDefault(); this.nudge(e.shiftKey ? -1 : -small, 0); return;
+        case 'ArrowRight': e.preventDefault(); this.nudge(e.shiftKey ? 1 : small, 0); return;
+        case 'ArrowUp': e.preventDefault(); this.nudge(0, e.shiftKey ? -1 : -small); return;
+        case 'ArrowDown': e.preventDefault(); this.nudge(0, e.shiftKey ? 1 : small); return;
         case '+': case '=': this.ACTIONS['zoom-in'](); return;
         case '-': case '_': this.ACTIONS['zoom-out'](); return;
         case '/': e.preventDefault(); this.toggleSearch(); return;
