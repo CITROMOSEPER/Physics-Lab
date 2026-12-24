@@ -40,10 +40,12 @@ function fmtSI(v, unit = '', digits = 3, space = true) {
 }
 
 /* Units that read better without a prefix (0.25 m, not 250 mm; 0.5 kg, never 500 mkg). */
-const BARE = new Set(['m', 'kg', 'm/s', 'm/s²', 'rad/s', '°', 'rpm', '1/s', 'mm', '×', '%', 'kg·m²', '']);
+const BARE = new Set(['m', 'kg', 'm/s', 'm/s²', 'rad/s', '°', 'rpm', '1/s', 'mm', '×', '%', 'kg·m²', '', 'nm', 'µm', 'mW/cm²', 'mol/L', 'mL', 'mT', 'mrad', '1/mm', 'nm/mm', '°C', 'K', 'MPa', 'rad/(T·m)']);
 /** A quantity: 0.25 "m" -> "0.25 m", 1200 "N/m" -> "1.2 kN/m" */
 function fmtQ(v, unit = '', digits = 3) {
   if (!Number.isFinite(v)) return '—';
+  if (unit === 'mol/L' && Math.abs(v) < 1e-3) return Math.abs(v) < 1e-12 ? '0 mol/L' : fmtSI(v, unit, digits);
+  if (unit === 'mW') return Math.abs(v) < 1e-12 ? '0 mW' : fmtSI(v / 1000, 'W', digits);
   if (!BARE.has(unit)) return Math.abs(v) < 1e-9 ? `0 ${unit}` : fmtSI(v, unit, digits);
   const a = Math.abs(v);
   if (a < 5e-7) return `0${unit === '°' || unit === '×' ? '' : ' '}${unit}`.trim();
@@ -54,7 +56,7 @@ function fmtQ(v, unit = '', digits = 3) {
 const fmtEdit = (v) => (Math.abs(v) >= 1e7 || (v && Math.abs(v) < 1e-5) ? Number(v.toPrecision(6)).toExponential().replace('e+', 'e') : String(Number((+v).toPrecision(7))));
 
 /* What may follow a number in a field, by the field's unit: "25 cm" and "0.25" are the same length. */
-const ALSO = { m: { mm: 1e-3, cm: 1e-2, dm: 0.1, m: 1, km: 1e3, in: 0.0254, ft: 0.3048 }, kg: { mg: 1e-6, g: 1e-3, dkg: 0.01, kg: 1, t: 1e3 }, s: { ms: 1e-3, 'µs': 1e-6, us: 1e-6, s: 1 } };
+const ALSO = { mm: { nm: 1e-6, 'µm': 1e-3, um: 1e-3, mm: 1, cm: 10, m: 1000 }, 'µm': { nm: 1e-3, 'µm': 1, um: 1, mm: 1000 }, nm: { nm: 1, 'µm': 1000, um: 1000 }, mW: { nW: 1e-6, 'µW': 1e-3, uW: 1e-3, mW: 1, W: 1000 }, V: { mV: 1e-3, V: 1, kV: 1000 }, A: { mA: 1e-3, A: 1 }, mT: { mT: 1, T: 1000 }, 'mol/L': { 'mmol/L': 1e-3, mM: 1e-3, M: 1, 'mol/L': 1 }, m: { mm: 1e-3, cm: 1e-2, dm: 0.1, m: 1, km: 1e3, in: 0.0254, ft: 0.3048 }, kg: { mg: 1e-6, g: 1e-3, dkg: 0.01, kg: 1, t: 1e3 }, s: { ms: 1e-3, 'µs': 1e-6, us: 1e-6, s: 1 } };
 function parseQ(s, unit = '') {
   if (typeof s === 'number') return s;
   const m = String(s).trim().replace(',', '.').replace('−', '-').match(/^([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*)$/);

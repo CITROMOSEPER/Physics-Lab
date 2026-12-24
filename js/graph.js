@@ -50,7 +50,7 @@ class Scope {
   }
   /** What a trace shows: its definition (js/parts.js, measures), or null when there is no such thing. */
   measureOf(t) {
-    if (t.id === '_world') return WORLD_MEASURES.find((m) => m.key === t.kind) || null;
+    if (t.id === '_world') return this.app.optics ? null : WORLD_MEASURES.find((m) => m.key === t.kind) || null;
     const c = this.app.net?.els.get(t.id)?.c;
     return (c && TYPES[c.type].measures?.find((m) => m.key === t.kind)) || null;
   }
@@ -75,7 +75,7 @@ class Scope {
     if (time - this.lastT < (this.timeDiv * 10) / (this.cap * 0.45) - 1e-12) return;
     this.lastT = time;
     // (forces in the bars and joints are read off when they are asked for: here, for this moment)
-    if (this.traces.some((t) => ['N', 'F', 'T'].includes(t.kind))) readLoads(this.app.net);
+    if (!this.app.optics && this.traces.some((t) => ['N', 'F', 'T'].includes(t.kind))) readLoads(this.app.net);
     let e = null;
     const energy = () => (e ||= this.app.world.energy()), i = this.head;
     this.t[i] = time;

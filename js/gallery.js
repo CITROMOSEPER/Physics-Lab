@@ -1072,10 +1072,11 @@
       show();
     });
     $('#g-new-board').addEventListener('click', async () => {
-      const dir = here(), label = tr('untitled');
+      const dir = here(), label = tr('untitled'), kind = host.askKind ? await host.askKind() : '';
+      if (kind === null) return;
       try {
         const name = await freeName(dir, clean(label), EXT);
-        await writeFile(dir, name, host.emptyFile());
+        await writeFile(dir, name, host.emptyFile(kind));
         renameNext = name;
       } catch (e) { fail(e, 'creating a board'); }
       show();

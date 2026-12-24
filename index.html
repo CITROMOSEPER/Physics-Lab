@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff">
 <title>Physics Lab</title>
-<meta name="description" content="Build mechanisms and watch them move in your browser, with touch, pen or mouse: bars, wheels, gears, springs, dampers, ropes and motors, with graphs, a gallery and live sharing.">
+<meta name="description" content="Build mechanisms and watch them move in your browser, with touch, pen or mouse: bars, wheels, gears, springs, ropes and motors; or set up an optical bench with lasers, lenses, crystals and solutions. With graphs, a gallery and live sharing.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -34,12 +34,19 @@
 <script defer src="js/parts.js"></script>
 <script defer src="js/build.js"></script>
 <script defer src="js/loads.js"></script>
+<script defer src="js/optics.js"></script>
+<script defer src="js/chem.js"></script>
+<script defer src="js/optparts.js"></script>
+<script defer src="js/optview.js"></script>
+<script defer src="js/microscope.js"></script>
 <script defer src="js/files.js"></script>
 <script defer src="js/board.js"></script>
 <script defer src="js/editor.js"></script>
 <script defer src="js/graph.js"></script>
 <script defer src="js/icons.js"></script>
 <script defer src="js/examples.js"></script>
+<script defer src="js/optexamples.js"></script>
+<script defer src="js/bench.js"></script>
 <script defer src="js/store.js"></script>
 <script defer src="js/io.js"></script>
 <script defer src="js/pdf.js"></script>
@@ -78,6 +85,7 @@
   <div class="fslider" id="speed" role="slider" tabindex="0" aria-label="Simulation speed" aria-valuemin="0" aria-valuemax="100"><div class="fslider-fill"></div><span class="fslider-icon" id="speed-icon"></span><output id="speed-label"></output></div>
   <div class="clocks"><output id="clock" class="clock" title="Time in the scene">0.000 s</output><output id="real-speed" class="clock" title="How fast it really runs">—</output></div>
   <span class="sep"></span>
+  <button class="ibtn" id="btn-bench" title="Measurements (E)" aria-label="Measurements"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M3.5 9.5h17M9.5 9.5v10M12.5 13h5M12.5 16h3"/></svg></button>
   <button class="ibtn" id="btn-scope" title="Graph (O)" aria-label="Graph" aria-pressed="false"></button>
   <button class="ibtn" id="btn-inspector" title="Parameters (I)" aria-label="Parameters" aria-pressed="false"></button>
 </div>
@@ -387,9 +395,31 @@
   <div class="sheet wide">
     <div class="sheet-head">
       <div class="g-title"><h2 id="examples-title">Examples</h2></div>
-      <div class="g-head-actions"><button class="pill-btn" data-close>Done</button></div>
+      <div class="g-head-actions"><div class="seg" id="ex-kind" data-seg="exkind" role="radiogroup" aria-label="Examples"><button role="radio" data-value="mechanics">Mechanics</button><button role="radio" data-value="optics">Optics</button></div><button class="pill-btn" data-close>Done</button></div>
     </div>
     <div id="ex-grid" class="g-grid"></div>
+  </div>
+</div>
+
+<!-- Measurements on an optics scene (js/bench.js) -->
+<div class="scrim" id="bench" role="dialog" aria-modal="true" aria-labelledby="bn-title">
+  <div class="sheet wide">
+    <div class="sheet-head">
+      <div class="g-title"><h2 id="bn-title">Measurements</h2></div>
+      <div class="g-head-actions"><button class="pill-btn quiet" id="bn-csv">Save as CSV</button><button class="pill-btn" data-close>Done</button></div>
+    </div>
+    <div id="bn-body">
+      <div id="bn-left">
+        <div class="bn-row"><span id="bn-pick"></span><button class="pill-btn" id="bn-add">Write down now</button><button class="pill-btn quiet" id="bn-clear">Clear</button></div>
+        <p class="note" id="bn-empty">Choose what to write down: a value you set, and one an instrument shows. Then change the first and write down again, or let it go through a whole range by itself.</p>
+        <div id="bn-table"></div>
+      </div>
+      <div id="bn-right">
+        <canvas id="bn-canvas" aria-label="Measurements"></canvas>
+        <div class="group"><div class="row"><span>Straight line through them</span><button class="switch" role="switch" id="bn-fit"></button></div><div class="readouts" id="bn-fits"></div></div>
+        <div id="bn-sweeps"><h3>A whole range by itself</h3><div class="group" id="bn-sweep"></div><button class="primary" id="bn-go">Measure them all</button><p class="note" id="bn-note" data-l10n="off"></p></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -485,6 +515,16 @@
       <button class="pill-btn quiet" data-close>Cancel</button>
     </div>
     <p class="note" id="sheets-note">A board with a fixed paper size. Exports can keep only what is on the sheet.</p>
+    <div id="sheet-kind">
+      <h3>What for</h3>
+      <div class="group">
+        <div class="seg" data-seg="kind" role="radiogroup" aria-label="What for">
+          <button role="radio" data-value="mechanics">Mechanics</button>
+          <button role="radio" data-value="optics">Optics</button>
+        </div>
+        <p class="note">Mechanics: bars, wheels, springs, water. Optics: lasers, lenses, crystals, solutions.</p>
+      </div>
+    </div>
     <div id="sheet-inf-block">
       <h3>No edges</h3>
       <div class="group">

@@ -51,6 +51,19 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
 - Things are built at the start (t = 0). A change of a value while it runs goes on from where it is; a change of shape
   goes back to the start (`shapeKey` in `js/app.js`: add a new value there when it changes the shape).
 
+## Optics
+
+- A scene is mechanics or optics (`scene.kind`), for good: `kindOf` (`js/optparts.js`) says which parts belong where, `accept` refuses the others. In a file
+  it is `"kind": "optics"` with `"v": 2`, so older versions say it is too new; a mechanics scene stays version 1, without `kind`.
+- `js/optics.js` knows no parts and no board: faces, rays, paths. mm, nm, mW, y up; the board is in steps of 10 mm (`MM`), y down. Angles of
+  polarization are from level, anticlockwise, seen against the light.
+- After any change to it, to `chem.js` or to a part's `build`, run `python tests/run.py optics` and `examples-optics`. A new effect gets a check against a formula there.
+- The numbers' sources are in `docs/optics.md`: a new material or substance gets its line.
+- `OpticsWorld` (`js/optview.js`) stands in for the mechanics' `World`: worked out roughly at once (`OPT_LOW`), finely when nothing has changed for a moment.
+  What an instrument reads is kept until then (`onceFor`).
+- The lab exercises follow the papers of a student lab. Those, and the reports, are the user's: nothing of them goes into the repository but the numbers.
+- The keys of the optics parts are in `bindKeys` (`opt`).
+
 ## Files
 
 Scenes are `.physlb` files: readable JSON (see `js/files.js`). Whatever a file or a link holds is checked in `accept`

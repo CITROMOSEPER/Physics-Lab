@@ -124,6 +124,8 @@ const IO = (() => {
     }
     fillRect(x, y, w, h) { const p = this.path, c = this.cur; this.beginPath(); this.rect(x, y, w, h); this.fill(); this.path = p; this.cur = c; }
     strokeRect(x, y, w, h) { const p = this.path, c = this.cur; this.beginPath(); this.rect(x, y, w, h); this.stroke(); this.path = p; this.cur = c; }
+    setLineDash() { /* whole lines */ }
+    clip() { /* what is drawn there stays inside by itself */ }
     clearRect() { /* nothing: the export starts empty */ }
     measureText(t) { this.measurer.font = this.st.font; return this.measurer.measureText(t); }
     fillText(text, x, y) {

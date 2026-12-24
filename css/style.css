@@ -806,3 +806,25 @@ body.an-mode #btn-run[aria-pressed="false"] { background: var(--accent); color: 
 #ld-canvas { display: block; width: 100%; height: clamp(300px, 56vh, 560px); touch-action: pan-y; }
 #ld-list { padding: 10px 14px; }
 @media (max-width: 640px) { #res-bar { max-width: calc(100vw - 16px); overflow-x: auto; } }
+
+/* ---------- Optics ---------- */
+#btn-bench { display: none; }
+body.optics #btn-bench { display: grid; }
+body.optics #btn-mode { display: none; }
+/* (nothing on the bench changes by itself: nothing to run) */
+body.opt-still #btn-run, body.opt-still #btn-step, body.opt-still #btn-reset, body.opt-still #speed, body.opt-still .clocks, body.opt-still #bar-sim .sep, body.opt-still #btn-scope { display: none; }
+#ex-kind { width: auto; margin: 0; }
+#ex-kind button { padding: 0 14px; }
+#bn-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; padding: 4px; align-items: start; scrollbar-width: none; }
+.bn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+#bn-table { overflow-x: auto; }
+#bn-table table { border-collapse: collapse; width: 100%; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+#bn-table th { position: relative; text-align: left; font-weight: 600; padding: 6px 26px 6px 8px; vertical-align: bottom; line-height: 1.25; }
+#bn-table th small { display: block; font-weight: 500; color: var(--ink-2); }
+#bn-table th .ibtn { position: absolute; right: 0; top: 2px; }
+#bn-table td { padding: 5px 8px; box-shadow: inset 0 0.5px 0 var(--hairline); }
+#bn-table td:last-child { width: 30px; padding: 0; text-align: right; }
+#bn-canvas { width: 100%; height: 260px; display: block; margin-bottom: 12px; touch-action: pan-y; }
+#bn-sweep { padding: 6px 10px; }
+@media (max-width: 480px) { body.optics #btn-step, body.optics #bar-sim .sep { display: none; } }
+@media (max-width: 760px) { #bn-body { grid-template-columns: minmax(0, 1fr); } #bn-right { order: 0; } #ex-kind button { padding: 0 8px; } }

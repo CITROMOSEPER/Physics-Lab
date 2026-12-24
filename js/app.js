@@ -32,11 +32,13 @@ const OPEN_TYPES = [{ description: 'Physics Lab', accept: { 'application/json': 
 const SCENE_SETTINGS = { dt: 1e-3, rate: 1, g: 9.81, gdir: 0, air: 0, grain: 0.03 };
 const RATE_MIN = 0.01, RATE_MAX = 10;
 const simRate = (s) => s.rate;
-const sceneSettings = (s) => {
+const sceneSettings = (s, kind) => {
   s = s && typeof s === 'object' ? s : {};
   const num = (k, lo, hi) => (Number.isFinite(s[k]) ? clamp(s[k], lo, hi) : SCENE_SETTINGS[k]);
-  return { dt: num('dt', 1e-6, 0.02), rate: num('rate', RATE_MIN, RATE_MAX), g: num('g', 0, 1e4), gdir: num('gdir', -360, 360), air: num('air', 0, 100), grain: num('grain', 0.01, 0.2) };
+  return { dt: num('dt', 1e-6, 0.02), rate: num('rate', RATE_MIN, RATE_MAX), g: num('g', 0, 1e4), gdir: num('gdir', -360, 360), air: num('air', 0, 100), grain: num('grain', 0.01, 0.2), ...(kind === 'optics' ? opticsSettings(s) : {}) };
 };
+/* What an optics scene sets for itself besides: what surrounds the bench, and how its light is followed and drawn. */
+const opticsSettings = (s) => { const table = validTable(s.table); return { medium: s.medium === 'water' ? 'water' : 'air', ghosts: !!s.ghosts, rays: [3, 5, 9, 17].includes(s.rays) ? s.rays : 9, pol: !!s.pol, ...(table ? { table } : {}) }; };
 const GRAVITY = [{ value: 9.81, label: 'Earth' }, { value: 1.62, label: 'Moon' }, { value: 3.71, label: 'Mars' }, { value: 24.8, label: 'Jupiter' }, { value: 0, label: 'None' }];
 /* What the play button does (as Circuit Lab's analyses). */
 const MODES = [
@@ -109,7 +111,9 @@ class App {
 
   get world() { return this.net?.world || null; }
   /** Is it as it was built (nothing has moved yet)? Only then can it be built on. */
-  get atStart() { return !this.running && !(this.world?.t > 0); }
+  get atStart() { return this.optics || (!this.running && !(this.world?.t > 0)); }        // (a bench can be changed any time)
+  /** Is this an optics scene? (Else mechanics: js/optparts.js, kindOf.) */
+  get optics() { return this.scene.kind === 'optics'; }
   elOf(c) { return this.net?.els.get(c.id) || null; }
 
   /** The canonical, plain form of one object ('c' part, 'p' picture). */
@@ -120,8 +124,8 @@ class App {
   }
 
   /** Something from a file, a link or another browser -> a valid object, or null. */
-  accept(k, r) {
-    if (!r || typeof r !== 'object') return null;
+  accept(k, r, kind = this.scene.kind) {
+    if (!r || typeof r !== 'object' || (k === 'c' && kindOf(r.type) && kindOf(r.type) !== (kind || 'mechanics'))) return null;       // (the two kinds of parts don't mix)
     const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
     const id = typeof r.id === 'string' && r.id.length <= 64 ? r.id : uid();
     const o = this.acceptBare(k, r, num, id);
@@ -154,7 +158,7 @@ class App {
   serialize({ images = true, scope = true } = {}) {
     const c = this.scene;
     const out = {
-      v: WB.FORMAT, app: 'physicslab', title: this.shownTitle(), created: new Date(c.created || Date.now()).toISOString(),
+      v: this.optics ? WB.FORMAT_OPTICS : WB.FORMAT, app: 'physicslab', ...(this.optics ? { kind: 'optics' } : {}), title: this.shownTitle(), created: new Date(c.created || Date.now()).toISOString(),
       board: isSheet(c.board) ? { kind: 'sheet', name: c.board.name, orient: c.board.orient, offPage: c.board.offPage, ...(c.board.name === 'Custom' ? { pw: c.board.pw, ph: c.board.ph } : {}) } : { kind: 'infinite' },
       components: c.components.map((o) => this.plain('c', o)),
       pictures: c.pictures.map((o) => this.plain('p', o)),
@@ -191,17 +195,18 @@ class App {
   setScene(data, { fit = true, history = 'reset', scope, doc } = {}) {
     const before = this.docState();
     if (data.images && typeof data.images === 'object') for (const [k, src] of Object.entries(data.images)) if (typeof src === 'string' && /^data:image\//.test(src)) this.addImage(src, k);
-    const comps = (data.components || []).map((r) => this.accept('c', r)).filter(Boolean);
+    const kind = data.kind === 'optics' ? 'optics' : 'mechanics', comps = (data.components || []).map((r) => this.accept('c', r, kind)).filter(Boolean);
     const pics = (data.pictures || []).map((r) => this.accept('p', r)).filter(Boolean);
     const seen = new Set();
     for (const list of [comps, pics]) for (const o of list) { if (seen.has(o.id)) o.id = uid(); seen.add(o.id); }
-    this.scene = { components: comps, pictures: pics, settings: sceneSettings(data.settings), board: normalizeBoard(data.board), created: Date.parse(data.created) || Date.now() };
+    this.scene = { kind, components: comps, pictures: pics, settings: sceneSettings(data.settings, kind), board: normalizeBoard(data.board), created: Date.parse(data.created) || Date.now() };
     for (const c of comps) if (!c.name) c.name = this.nextName(c.type);
     if (doc) this.setDocState({ ...before, ...doc });
     else if (typeof data.title === 'string') this.title = data.title === 'Untitled' ? '' : data.title.slice(0, 80);
     this.editor.sel.clear();
     this.editor.placing = null;
     this.net = null; this.trails.clear();
+    this.kindChanged();
     this.setRunning(false);
     this.recompile();
     this.scope.load(scope ?? data.scope);
@@ -232,14 +237,16 @@ class App {
   recompile() {
     const was = this.net, key = this.shapeKey();
     let net;
-    try { net = buildWorld(this.scene); } catch (e) { console.error('building the mechanics', e); net = { world: new World().ready(), els: new Map(), joints: [], meets: [], errors: [{ msg: `This can’t be worked out: ${e.message}`, places: [] }], comps: [] }; }
+    try { net = this.optics ? buildOptics(this.scene) : buildWorld(this.scene); } catch (e) { console.error('building the mechanics', e); net = { world: new World().ready(), els: new Map(), joints: [], meets: [], errors: [{ msg: `This can’t be worked out: ${e.message}`, places: [] }], comps: [] }; }
     net.key = key;
-    if (was && was.world.t > 0) {
+    if (was && was.world.t > 0 && !this.optics) {
       if (was.key === key) net.world.copyState(was.world);
       else { this.setRunning(false); this.trails.clear(); this.scope?.clear(); this.stepAcc = 0; }
     } else if (this.running && was && was.key !== key) this.setRunning(false);
     this.net = net;
-    readLoads(net);
+    if (this.optics) {
+      if (was?.optics) net.world.copyState(was.world);
+      this.stillSince = performance.now(); document.body.classList.toggle('opt-still', !net.world.moving); } else readLoads(net);
     if (this.scope?.sync()) this.renderScopeChips();
     if (this.loadMode) this.showLoads(); else this.renderErrors();
     this.editor.dirty = true;
@@ -247,6 +254,7 @@ class App {
   }
   /** What the shape of the mechanism depends on: not the values that may change while it runs. */
   shapeKey() {
+    if (this.optics) return 'optics';
     const G = ['r', 'w', 'h', 'n', 'mod', 'slot', 'over', 'ends', 'cross', 'vx', 'vy', 'spin', 'mount', 'fixed', 'slack', 'mat', 'wide'];
     return JSON.stringify(this.scene.components.filter((c) => !TYPES[c.type].annotation).map((c) => [c.id, c.type, c.x, c.y, c.q, c.rot, G.map((k) => c.props[k])]).concat([[this.scene.settings.grain]]));
   }
@@ -262,7 +270,7 @@ class App {
     const c = this.scene;
     for (const o of c.components) m.set(o.id, JSON.stringify({ k: 'c', o: this.plain('c', o) }));
     for (const o of c.pictures) m.set(o.id, JSON.stringify({ k: 'p', o: this.plain('p', o) }));
-    m.set('_meta', JSON.stringify({ settings: c.settings, board: c.board }));
+    m.set('_meta', JSON.stringify({ kind: c.kind, settings: c.settings, board: c.board }));
     return m;
   }
 
@@ -323,10 +331,11 @@ class App {
   }
   applyChanges(changes, side) {
     const c = this.scene;
+    const meta = changes.find((ch) => ch.id === '_meta')?.[side]; if (meta) this.setKind(JSON.parse(meta).kind);      // (first: it says which parts are taken)
     for (const ch of [...changes].reverse()) {
       const v = ch[side];
       if (ch.id === '_meta') {
-        if (v) { const m = JSON.parse(v); c.settings = sceneSettings(m.settings); c.board = normalizeBoard(m.board); }
+        if (v) { const m = JSON.parse(v); this.setKind(m.kind); c.settings = sceneSettings(m.settings, c.kind); c.board = normalizeBoard(m.board); }
         continue;
       }
       const { k, o } = JSON.parse(v || ch[side === 'before' ? 'after' : 'before']), list = k === 'c' ? c.components : c.pictures, i = list.findIndex((q) => q.id === ch.id);
@@ -344,6 +353,15 @@ class App {
     this.refreshInspector(true);
     this.updateUndo();
     this.updateSelBar();
+  }
+  /** Mechanics or optics: the parts to choose from, the bars and the parameters are the kind's own. */
+  setKind(kind) { kind = kind === 'optics' ? 'optics' : 'mechanics'; if (kind === this.scene.kind) return; this.scene.kind = kind; this.net = null; this.trails.clear(); this.kindChanged(); }
+  kindChanged() {
+    document.body.classList.toggle('optics', this.optics);
+    if (!this.optics) document.body.classList.remove('opt-still');
+    if (this.shownKind !== this.scene.kind) { this.shownKind = this.scene.kind; if ($('#parts')?.childElementCount) this.fillParts(); this.applyPanels?.(); }
+    document.body.classList.toggle('an-mode', this.loadMode);
+    if (this.optics) this.hideLoads?.();
   }
   removeObject(id) {
     const c = this.scene;
@@ -386,6 +404,7 @@ class App {
 
   /** Put copies of parts and pictures on the board, moved by (dx, dy), selected. */
   insertPieces(data, dx, dy, { group = false } = {}) {
+    if (this.wrongKind(data)) return;
     if (data.images && typeof data.images === 'object') for (const [k, src] of Object.entries(data.images)) if (typeof src === 'string' && /^data:image\//.test(src)) this.addImage(src, k);
     const names = new Set(this.scene.components.map((c) => c.name));
     const sel = new Set(), gmap = new Map(), outer = group ? 'g' + uid() : null;
@@ -411,6 +430,14 @@ class App {
     this.editor.sel = sel;
     this.commit();
     this.selectionChanged();
+  }
+
+  /** Pieces that are all of the other kind can't come here: says so. */
+  wrongKind(d) {
+    const own = (d?.components || []).filter((c) => kindOf(c?.type)), mine = this.optics ? 'optics' : 'mechanics';
+    if (!own.length || own.some((c) => kindOf(c.type) === mine)) return false;
+    this.toast(this.optics ? 'Those are mechanical parts: they need a mechanics scene' : 'Those are optical parts: they need an optics scene');
+    return true;
   }
 
   /* ---------- pictures ---------- */
@@ -467,6 +494,7 @@ class App {
 
   /** The parts of another scene, put on this one as a group around `at` (or the middle of the view). */
   importScene(d, at) {
+    if (this.wrongKind(d)) return true;
     const box = d?.components?.length ? this.boxOfPieces(d) : null;
     if (!box) return false;
     const [x1, y1, x2, y2] = box;
@@ -560,7 +588,7 @@ class App {
     if (ed.placing || ed.drag) return;
     const { comps } = this.selectedItems();
     if (!comps.length) return;
-    this.turnAll(comps, (x, y, px, py) => (vertical ? [x, 2 * py - y] : [2 * px - x, y]), (c) => { if (TYPES[c.type].annotation) { c.flip = !c.flip; c.rot = norm180((vertical ? 180 : 0) - (c.rot || 0)); } else c.rot = norm180(['tap', 'clamp'].includes(c.type) ? (vertical ? 0 : 180) - (c.rot || 0) : ['anchor', 'roller'].includes(c.type) ? (vertical ? 180 : 0) - (c.rot || 0) : -(c.rot || 0)); });
+    this.turnAll(comps, (x, y, px, py) => (vertical ? [x, 2 * py - y] : [2 * px - x, y]), (c) => { if (TYPES[c.type].annotation) { c.flip = !c.flip; c.rot = norm180((vertical ? 180 : 0) - (c.rot || 0)); } else if (TYPES[c.type].optics) c.rot = norm180((vertical ? 0 : 180) - (c.rot || 0)); else c.rot = norm180(['tap', 'clamp'].includes(c.type) ? (vertical ? 0 : 180) - (c.rot || 0) : ['anchor', 'roller'].includes(c.type) ? (vertical ? 180 : 0) - (c.rot || 0) : -(c.rot || 0)); });
     for (const c of comps) {
       if (c.type === 'ground') { const P = pointsOf(c); setPoints(c, [P[1], P[0]]); }        // (its solid side mirrored too)
       const p = c.props, neg = (k) => { if (p[k]) p[k] = -p[k]; };
@@ -629,6 +657,7 @@ class App {
     this.paste({ data, at: [x + 2 * this.pasteAgain, y + 2 * this.pasteAgain] });
   }
   paste({ at, data = safeJSON(this.clipText()) } = {}) {
+    if (data && this.wrongKind(data)) return;
     const box = data && this.boxOfPieces(data);
     if (!box) return;
     let dx, dy;
@@ -722,6 +751,7 @@ class App {
   placeSticker(text, opt = {}) {
     let d;
     try { d = WB.parse(text); } catch (e) { this.toast(e.message); return; }
+    if (this.wrongKind(d)) return;
     this.editor.startPlacingSticker({ data: d, group: !!opt.group });
     if (!this.editor.placing) return;
     const v = this.viewRect();
@@ -778,6 +808,7 @@ class App {
     return Math.max(0, done + this.stepAcc - had) * s.dt;
   }
   runSteps(n) {
+    if (this.optics) { this.world.step(n * this.scene.settings.dt); this.scope.sample(this.world.t); return n; }        // (nothing remembers what was before: in one go)
     const t0 = performance.now(), w = this.world;
     const pens = this.scene.components.filter((c) => c.type === 'pen').map((c) => [c, this.net.els.get(c.id)]).filter(([, e]) => e?.ends[0]);
     let i = 0;
@@ -849,7 +880,7 @@ class App {
   /* ================= load analysis (js/loads.js) =================
      The play button's other use, as Circuit Lab's analyses are: nothing moves; what the bars carry is drawn on them,
      kept up to date as the scene changes. */
-  get loadMode() { return this.settings.mode === 'loads'; }
+  get loadMode() { return this.settings.mode === 'loads' && !this.optics; }
   get loadKind() { return SHOWN.some((s) => s.v === this.settings.loadKind) ? this.settings.loadKind : 'M'; }
   setMode(mode, quiet = false) {
     this.settings.mode = mode; if (!quiet) this.saveSettings();
@@ -947,6 +978,7 @@ class App {
     $('#btn-redo').onclick = () => this.redo();
     ic('#btn-step', 'step').onclick = () => this.stepOnce();
     ic('#btn-reset', 'reset').onclick = () => this.resetSim();
+    $('#btn-bench').onclick = () => this.openBench();
     ic('#btn-scope', 'scope').onclick = () => this.toggleScope();
     ic('#btn-inspector', 'inspector').onclick = () => this.togglePanel();
     $('#speed-icon').innerHTML = ICONS.gauge;
@@ -1529,13 +1561,16 @@ class App {
     requestAnimationFrame(() => this.drawPaletteIcons());
   }
 
+  /** The headings of this kind of scene's parts, and the parts under one. */
+  get cats() { return this.optics ? OPT_CATEGORIES : CATEGORIES; }
+  partsOf(cat) { return Object.values(TYPES).filter((d) => d.cat === cat && (d.type === 'text' || !!d.optics === this.optics)); }
   /* The parts in the dock, by category (text has its own button at the left). */
   fillParts() {
     const host = $('#parts');
     host.innerHTML = '';
     let first = true;
-    for (const cat of CATEGORIES) {
-      const types = Object.values(TYPES).filter((d) => d.cat === cat && d.type !== 'text');
+    for (const cat of this.cats) {
+      const types = this.partsOf(cat).filter((d) => d.type !== 'text');
       if (!types.length) continue;
       if (!first) { const s = document.createElement('span'); s.className = 'psep'; s.title = cat; host.appendChild(s); }
       first = false;
@@ -1697,8 +1732,8 @@ class App {
     host.innerHTML = '';
     const tr = (t) => (WB.l10n ? WB.l10n.t(t) : t);
     const hit = (d) => !q || [d.name, d.cat, d.desc || ''].some((t) => t.toLowerCase().includes(q) || tr(t).toLowerCase().includes(q));
-    for (const cat of CATEGORIES) {
-      const list = Object.values(TYPES).filter((d) => d.cat === cat && hit(d));
+    for (const cat of this.cats) {
+      const list = this.partsOf(cat).filter(hit);
       if (!list.length) continue;
       const h = document.createElement('h3');
       h.className = 'g-cat'; h.textContent = cat;
@@ -1872,7 +1907,7 @@ class App {
         end: () => this.commit(),
       });
     }
-    return this.numberInput(v, p.unit, set, { min: p.min, max: p.max, int: p.type === 'int' });
+    return this.numberInput(v, typeof p.unit === 'function' ? p.unit(c.props) : p.unit, set, { min: p.min, max: p.max, int: p.type === 'int' });
   }
   actions(host, list) {
     const acts = document.createElement('div');
@@ -1900,18 +1935,23 @@ class App {
     }
     const put = (sec, p) => { const r = this.row(sec, p.label, this.propControl(c, p)); r.dataset.key = p.key; if (p.tip) r.title = p.tip; if (p.type === 'multiline' || p.type === 'color') r.classList.add('col'); };
     // How long it is and which way it lies: its second end moves, its first stays.
-    if (d.length && c.q.length === 1) {
+    if (d.length && c.q?.length === 1) {
       const [x, y] = c.q[0], L = Math.hypot(x, y) || 1, a = (Math.atan2(-y, x) * 180) / Math.PI;
       const to = (len, ang) => { const t = (ang * Math.PI) / 180; c.q = [[+(Math.cos(t) * len).toFixed(5), +(-Math.sin(t) * len).toFixed(5)]]; this.commit(); this.refreshInspector(true); };
       this.row(s1, 'Length', this.numberInput(+(L * M).toFixed(5), 'm', (v) => to(v / M, a), { min: 0.001 }));
       this.row(s1, 'Angle', this.numberInput(+a.toFixed(2), '°', (v) => to(L, v)));
     }
     if (d.turns && !d.annotation) this.row(s1, 'Angle', this.numberInput(c.rot ? -c.rot : 0, '°', (v) => { c.rot = norm180(-v); this.commit(); }));
+    if (d.optics && !d.drawn) {                  // where on the bench: from the board's middle, to the hundredth of a micrometre
+      const at = (k, sign) => this.numberInput(+(sign * c[k] * MM).toFixed(5) || 0, 'mm', (v) => { c[k] = (sign * v) / MM; this.commit(); this.refreshInspector(true); });
+      this.row(s1, 'Position →', at('x', 1)); this.row(s1, 'Position ↑', at('y', -1));
+    }
     if (d.gear) { const r = this.row(s1, 'Radius', document.createElement('span')); r.lastChild.className = 'ival'; r.lastChild.textContent = fmtQ(gearR(c) * M, 'm'); }
     const shown = d.props.filter((p) => !p.hidden && !(p.when && !p.when(c.props)));
     for (const p of shown) if (!p.more) put(s1, p);
     const start = c.props.fixed ? [] : shown.filter((p) => p.more);
-    if (start.length) { const s = this.section(host, 'At the start'); for (const p of start) put(s, { ...p, more: false }); }
+    if (start.length) { const s = this.section(host, d.optics ? 'While it runs' : 'At the start'); for (const p of start) put(s, { ...p, more: false }); }
+    if (d.actions) this.actions(host, d.actions.map(([label, fn]) => ['enter', label, () => { const el = this.elOf(c); Object.assign(c.props, fn(el)); this.commit(); this.refreshInspector(true); }, 'wide']));
     // Live values, each with a button that graphs it.
     const bar = this.results?.bar(c.id);
     if (bar) {                                      // looked at for its loads: the greatest of each, and its diagrams
@@ -1964,6 +2004,7 @@ class App {
     this.header(host, `${comps.length + pics.length} items selected`, [comps.length && `${comps.length} part${comps.length > 1 ? 's' : ''}`, pics.length && `${pics.length} picture${pics.length > 1 ? 's' : ''}`].filter(Boolean).join(' · '));
   }
   inspectScene(host) {
+    if (this.optics) { this.inspectBench(host); return; }
     const cs = this.scene.settings, n = this.scene.components.filter((c) => !TYPES[c.type].annotation).length, dof = this.world?.dof || 0;
     this.header(host, this.shownTitle(), `${n} part${n === 1 ? '' : 's'}`);
     const s0 = this.section(host, 'Board');
@@ -1995,6 +2036,22 @@ class App {
     f.lastChild.className = 'ival'; f.lastChild.textContent = String(dof);
     this.valueRows(this.section(host, 'Energy'), '_world', WORLD_MEASURES, () => { const e = this.world?.energy(); return e ? WORLD_MEASURES.map((m) => fmtQ(m.get(e), 'J')) : []; });
   }
+  /** An optics scene's parameters. */
+  inspectBench(host) {
+    const cs = this.scene.settings, n = this.scene.components.filter((c) => TYPES[c.type].optics).length, set = (k, v) => { cs[k] = v; this.commit(); this.refreshInspector(true); };
+    this.header(host, this.shownTitle(), `${n} part${n === 1 ? '' : 's'}`);
+    const acts = this.actions(host, [['scope', 'Measurements…', () => this.openBench(), 'wide']]);
+    acts.parentNode.insertAdjacentHTML('afterbegin', '<h4>Optics</h4>');
+    const btn = document.createElement('button'); btn.className = 'sel-btn wide'; btn.textContent = boardLabel(this.scene.board); btn.title = 'Change the board size'; btn.onclick = () => this.openSheets('change');
+    const b = document.createElement('div'); b.className = 'actions'; b.appendChild(btn); this.section(host, 'Board').appendChild(b);
+    const s = this.section(host, 'Following the light');
+    this.row(s, 'Around the bench', this.dropdown([{ value: 'air', label: 'Air' }, { value: 'water', label: 'Water' }], cs.medium, (v) => set('medium', v)));
+    this.row(s, 'Rays from a lamp', this.dropdown([3, 5, 9, 17].map((v) => ({ value: v, label: String(v) })), cs.rays, (v) => set('rays', +v)));
+    this.row(s, 'Show the polarization', this.toggle(cs.pol, (v) => set('pol', v))).title = 'On each beam: the way its field vibrates, seen against the light';
+    this.row(s, 'Follow weak reflections', this.toggle(cs.ghosts, (v) => set('ghosts', v))).title = 'Every glass surface throws back a few percent';
+    const tip = document.createElement('div'); tip.className = 'itip'; tip.textContent = 'One grid step is 10 mm. The bench is seen from above.'; s.appendChild(tip);
+  }
+  openBench() { this.openSheet('#bench'); this.bench.render(); }
   updateLive() {
     $('#clock').textContent = fmtTime(this.world?.t || 0);
     this.showRealSpeed();
@@ -2239,6 +2296,7 @@ class App {
     $('#confirm-alt').onclick = () => this.confirmDone?.('alt');
     $('#confirm-input').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') this.confirmDone?.(true); };
     this.buildSheetSizes();
+    this.bench = new Bench(this);
     this.buildExport();
     this.buildShare();
     this.buildSettings();
@@ -2273,9 +2331,9 @@ class App {
   async prompt(text, value) { const v = await this.ask(text, { ok: 'Save', input: value || '' }); return typeof v === 'string' ? v : null; }
 
   /** A new, empty scene (as Whiteboard's "New board": Undo brings the old one back). */
-  newBoard(board = { kind: 'infinite' }, message) {
+  newBoard(board = { kind: 'infinite' }, message, kind = this.scene.kind) {
     Live.stop();
-    this.setScene({ components: [], board }, { fit: false, history: 'step', doc: { title: '', ref: null, fileHandle: null, saveTarget: 'gallery' } });
+    this.setScene({ kind, components: [], board }, { fit: false, history: 'step', doc: { title: '', ref: null, fileHandle: null, saveTarget: 'gallery' } });
     this.markSaved();
     const ed = this.editor;
     if (isSheet(board)) requestAnimationFrame(() => ed.fit(false, 'page'));
@@ -2283,6 +2341,7 @@ class App {
     this.toast(message || 'New scene', 'Undo', () => this.undo(), 6000);
   }
   buildSheetSizes() {
+    this.segs.kind = (v) => { this.newKind = v; this.setSeg('kind', v); };
     this.segs.orient = (v) => { this.settings.orient = v; this.saveSettings(); this.setSeg('orient', v); this.renderSizes(); };
     $('#sheet-off').onclick = () => { this.settings.offPage = !this.settings.offPage; this.saveSettings(); $('#sheet-off').setAttribute('aria-checked', String(this.settings.offPage)); };
     $('#sheet-infinite').onclick = () => this.chooseBoard({ kind: 'infinite' });
@@ -2295,6 +2354,7 @@ class App {
     if (mode !== 'new' && isSheet(b)) { this.settings.orient = b.orient; this.settings.offPage = b.offPage; }
     $('#sheets-title').textContent = mode === 'new' ? 'New scene' : 'Board size';
     $('#sheets-note').textContent = mode === 'new' ? 'An endless board, or a sheet of paper. Undo brings the current scene back.' : `Now: ${boardLabel(b)}. The scene stays where it is.`;
+    $('#sheet-kind').hidden = mode !== 'new'; this.setSeg('kind', this.newKind = mode === 'new' ? this.newKind || this.scene.kind : this.scene.kind);
     this.setSeg('orient', this.settings.orient);
     $('#sheet-off').setAttribute('aria-checked', String(!!this.settings.offPage));
     this.renderSizes();
@@ -2323,7 +2383,7 @@ class App {
   }
   chooseBoard(board) {
     this.closeSheet('#sheets');
-    if (this.sheetMode === 'new') { this.newBoard(board, isSheet(board) ? `New scene on ${board.name}, ${board.orient}` : 'New scene'); return; }
+    if (this.sheetMode === 'new') { this.newBoard(board, isSheet(board) ? `New scene on ${board.name}, ${board.orient}` : 'New scene', this.newKind); this.newKind = null; return; }
     this.scene.board = normalizeBoard(board);
     this.commit();
     this.refreshInspector(true);
@@ -2336,13 +2396,15 @@ class App {
   /* ---------- examples: a window like the gallery ---------- */
 
   openExamples() {
-    const host = $('#ex-grid');
+    const host = $('#ex-grid'), late = [];
     host.innerHTML = '';
-    for (const [ex, first] of EXAMPLE_GROUPS.flatMap((g) => EXAMPLES.filter((e) => e.group === g).map((e, i) => [e, !i && g]))) {
+    this.exKind = this.exKind || this.scene.kind; this.setSeg('exkind', this.exKind);
+    this.segs.exkind = (v) => { this.exKind = v; this.openExamples(); host.scrollTop = 0; };
+    for (const [ex, first] of (this.exKind === 'optics' ? OPT_EXAMPLE_GROUPS : EXAMPLE_GROUPS).flatMap((g) => EXAMPLES.filter((e) => e.group === g).map((e, i) => [e, !i && g]))) {
       if (first) { const h = document.createElement('h3'); h.textContent = first; host.appendChild(h); }
       const tile = document.createElement('div'); tile.className = 'g-tile';
       const icon = document.createElement('button'); icon.className = 'g-icon'; icon.setAttribute('aria-label', 'Open: ' + ex.name);
-      icon.appendChild(this.previewCanvas(this.exampleData(ex)));
+      if (ex.optics) { const c = document.createElement('canvas'); icon.appendChild(c); late.push(() => c.replaceWith(this.previewCanvas(this.exampleData(ex)))); } else icon.appendChild(this.previewCanvas(this.exampleData(ex)));
       const name = document.createElement('span'); name.className = 'g-name'; name.textContent = ex.name;
       const desc = document.createElement('span'); desc.className = 'g-desc'; desc.textContent = ex.desc || '';
       icon.onclick = () => { this.closeSheet('#examples'); this.loadExample(ex); };
@@ -2350,15 +2412,17 @@ class App {
       host.appendChild(tile);
     }
     this.openSheet('#examples');
+    // (their light is worked out one after the other: the window opens at once)
+    const go = this.exRun = {}, next = () => { if (this.exRun !== go || !late.length) return; late.shift()(); setTimeout(next); }; setTimeout(next, 30);
   }
   loadExample(ex) {
     Live.stop();
     this.setScene(this.exampleData(ex), { fit: false, history: 'step', doc: { title: WB.l10n ? WB.l10n.t(ex.name) : ex.name, ref: null, fileHandle: null, saveTarget: 'gallery' } });
     this.markSaved();
-    if ((ex.mode === 'loads') !== this.loadMode) this.setMode(ex.mode || 'run');
+    if (!ex.optics && (ex.mode === 'loads') !== this.loadMode) this.setMode(ex.mode || 'run');
     if (ex.kind) { this.settings.loadKind = ex.kind; this.renderLoadBar(); }
     if (this.settings.scope !== !!this.scope.traces.length && !NARROW()) this.toggleScope(!!this.scope.traces.length);     // (the graph, for those that have something on it)
-    this.setRunning(true);
+    this.setRunning(!ex.optics || !!this.world.moving);
     requestAnimationFrame(() => this.editor.fit(true));
     this.toast(ex.name, 'Undo', () => this.undo(), 6000);
   }
@@ -2780,6 +2844,9 @@ class App {
         case '0': this.resetSim(); return;
       }
       const place = (type) => this.startPlacing(type, true);
+      const opt = this.optics && { b: 'splitter', p: 'polarizer', w: 'wave', k: 'crystal', a: 'screen', n: 'lens', c: 'cuvette', d: 'detector', q: 'laser' }[k];
+      if (opt) { place(opt); return; }
+      if (this.optics && k === 'e') { this.openBench(); return; }
       switch (k) {
         case 'v': this.setTool('select'); break;
         case 'b': place('bar'); break;
@@ -2890,7 +2957,7 @@ class App {
     }
     let h;
     try {
-      const opts = { id: 'physicslab-file', suggestedName: this.fileHandle ? this.fileHandle.name : name, types: CIRCUIT_TYPES };
+      const opts = { id: 'physicslab-file', suggestedName: this.fileHandle ? this.fileHandle.name : name, types: SCENE_TYPES };
       if (this.fileHandle) opts.startIn = this.fileHandle;
       h = await window.showSaveFilePicker(opts);
     } catch (e) {
@@ -2979,7 +3046,7 @@ class App {
     Live.init({
       scene: () => this.scene,
       plain: (k, o) => this.plain(k, o),
-      meta: () => ({ settings: this.scene.settings, board: this.serialize({ images: false, scope: false }).board, title: this.title }),
+      meta: () => ({ kind: this.scene.kind, settings: this.scene.settings, board: this.serialize({ images: false, scope: false }).board, title: this.title }),
       imageSrc: (k) => this.images.get(k)?.src || null,
       addImage: (k, src) => this.addImage(src, k),
       accept: (k, r) => this.accept(k, r),
@@ -3015,7 +3082,8 @@ class App {
       filesCopy: () => false,
       canvasColor: () => this.canvasColor(),
       preview: (d) => this.previewOf(d),
-      emptyFile: () => WB.serialize({ title: 'Untitled', components: [], board: { kind: 'infinite' } }),
+      emptyFile: (kind) => WB.serialize({ title: 'Untitled', ...(kind === 'optics' ? { kind } : {}), components: [], board: { kind: 'infinite' } }),
+      askKind: () => this.ask('Mechanics: bars, wheels, springs, water. Optics: lasers, lenses, crystals, solutions.', { ok: 'Mechanics', alt: 'Optics' }).then((v) => (v === 'alt' ? 'optics' : v ? 'mechanics' : null)),
       toast, report, openSheet: (s) => this.openSheet(s), closeSheets: () => this.closeSheets(),
     });
     // Cloud sync (js/sync.js, Whiteboard's): a scene arriving from another device, for the one on screen.
@@ -3068,10 +3136,11 @@ class App {
   }
   applyMeta(m) {
     const c = this.scene;
-    if (m.settings && typeof m.settings === 'object') c.settings = sceneSettings(m.settings);
+    if (m.kind) this.setKind(m.kind);
+    if (m.settings && typeof m.settings === 'object') c.settings = sceneSettings(m.settings, c.kind);
     if (m.board) c.board = normalizeBoard(m.board);
     if (typeof m.title === 'string' && document.activeElement !== $('#doc-title')) { this.title = m.title === 'Untitled' ? '' : m.title.slice(0, 80); this.showTitle(); }
-    this.snap.set('_meta', JSON.stringify({ settings: c.settings, board: c.board }));
+    this.snap.set('_meta', JSON.stringify({ kind: c.kind, settings: c.settings, board: c.board }));
     this.updateSpeedTitle();
     this.recompile();
     this.refreshInspector();

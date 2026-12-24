@@ -1,7 +1,7 @@
 {
   "name": "Physics Lab",
   "short_name": "Physics Lab",
-  "description": "Build mechanisms and watch them move, with touch, pen or mouse.",
+  "description": "Build mechanisms and watch them move, or set up an optical bench, with touch, pen or mouse.",
   "id": "/Physics-Lab/",
   "start_url": "./",
   "scope": "./",

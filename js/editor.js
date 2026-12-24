@@ -54,7 +54,11 @@ const Z = { water: 0, oil: 0, honey: 0, sand: 0, gravel: 0, jelly: 0, ground: 0,
 const zOf = (c) => Z[c.type] ?? 3;
 const ICON_POINTS = { bar: [[3.6, 0]], rail: [[4, 0]], spring: [[4.4, 0]], damper: [[4, 0]], rope: [[2, -2.6], [4, 0]], actuator: [[4.4, 0]], belt: [[3.4, 0]], force: [[3, 0]], ground: [[4.4, 0]], plate: [[3.6, 0], [1.8, -2.4]], shape: [[2.6, -0.4], [3.4, 1.2], [1.4, 2.4], [0.9, 1.2], [-0.8, 1.5]], spread: [[3.4, 0]], ...Object.fromEntries(['water', 'oil', 'honey', 'sand', 'gravel', 'jelly'].map((k) => [k, k === 'sand' || k === 'gravel' ? [[1.8, -2], [3.6, 0]] : [[3.2, 0], [3.2, 2.2], [0, 2.2]]])) };
 const DRAW_TOL = 0.07;                          // grid steps: how far a hand-drawn outline may be off once it is tidied
-const ICON_PROPS = { block: { w: 0.32, h: 0.22 }, wheel: { r: 0.12 }, gear: { n: 12 }, ring: { n: 16, mod: 0.03 }, rope: { over: 1 } };
+const ICON_PROPS = { block: { w: 0.32, h: 0.22 }, wheel: { r: 0.12 }, gear: { n: 12 }, ring: { n: 16, mod: 0.03 }, rope: { over: 1 },
+  lens: { f: 13, D: 22 }, doublet: { f: 34, D: 22 }, mirror: { D: 20 }, curved: { f: 16, D: 22 }, splitter: { D: 20 }, polarizer: { D: 14 }, wave: { D: 14 }, filter: { D: 18 }, grating: { D: 18 }, screen: { w: 18 }, film: { D: 18, wedge: 20 }, slab: { w: 9, h: 24 }, prism: { L: 24 }, object: { h: 16 }, crystal: { w: 20, h: 16 } };
+
+/** The box of a part by itself, without the picture it shows beside it (an instrument in optics). */
+const ownBox = (c) => (TYPES[c.type].instrument ? boxAround(optCorners(c)) : worldBox(c));
 
 /** What the parts draw with: lines and shapes in the board's colours, in grid steps. */
 function makeG(ctx, C, o = {}) {
@@ -105,16 +109,16 @@ function placeLabels(comps, size, names) {
   const out = new Map(), dots = [], taken = [];
   const all = comps.filter((c) => TYPES[c.type]);
   for (const c of all) {
-    const P = pointsOf(c), b = worldBox(c);
+    const P = pointsOf(c), b = ownBox(c);
     if (TYPES[c.type].pts && c.type !== 'ground' && c.type !== 'plate' && !TYPES[c.type].drawn) { for (let i = 1; i < P.length; i++) { const n = Math.ceil(dist2(P[i], P[i - 1]) / 0.3); for (let k = 0; k <= n; k++) dots.push([P[i - 1][0] + ((P[i][0] - P[i - 1][0]) * k) / n, P[i - 1][1] + ((P[i][1] - P[i - 1][1]) * k) / n, c.id]); } }
     else { const n = clamp(Math.ceil((b[2] - b[0]) / 0.4), 1, 30), m = clamp(Math.ceil((b[3] - b[1]) / 0.4), 1, 30); for (let i = 0; i <= n; i++) for (let k = 0; k <= m; k++) dots.push([b[0] + ((b[2] - b[0]) * i) / n, b[1] + ((b[3] - b[1]) * k) / m, c.id]); }
   }
   for (const c of all) {
     const d = TYPES[c.type];
     if (d.annotation) continue;
-    const text = [names && c.name, d.label && !(c.props.fixed && d.body && !d.gear && c.type !== 'bar') ? d.label(c) : ''].filter(Boolean).join('  ');
+    const text = [names && c.name, d.words ? WB.l10n?.t(d.label(c)) ?? d.label(c) : d.label && !(c.props.fixed && d.body && !d.gear && c.type !== 'bar') ? d.label(c) : ''].filter(Boolean).join('  ');
     if (!text) continue;
-    const b = worldBox(c), P = pointsOf(c), w = textW(text, size), h = size * 1.15, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, spots = [];
+    const b = ownBox(c), P = pointsOf(c), w = textW(text, size), h = size * 1.15, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, spots = [];
     if (d.pts && P.length === 2) {
       const L = dist2(P[0], P[1]) || 1, nx = -(P[1][1] - P[0][1]) / L, ny = (P[1][0] - P[0][0]) / L, wide = c.type === 'ground' ? 1.5 : c.type === 'spread' ? 1.8 : 0.55, off = wide + (Math.abs(nx) * w + Math.abs(ny) * h) / 2;
       const side = ny > 0.01 || (Math.abs(ny) <= 0.01 && nx < 0) ? -1 : 1, mx = (P[0][0] + P[1][0]) / 2, my = (P[0][1] + P[1][1]) / 2;
@@ -304,11 +308,11 @@ class Editor {
     const d = TYPES[c.type], out = [];
     if (d.sized) blockCorners(c).forEach(([x, y], i) => out.push({ x, y, kind: 'corner', i }));
     if (d.type === 'wheel') { const [x, y] = spot(c, c.props.r / M, 0); out.push({ x, y, kind: 'radius' }); }
-    if (this.ownKnob(c)) { const r = d.sized ? c.props.h / M / 2 : d.gear ? gearR(c) : d.type === 'wheel' ? c.props.r / M : 1; const [x, y] = spot(c, 0, -r - 26 / this.scale); const [bx, by] = spot(c, 0, -r); out.push({ x, y, bx, by, kind: 'turn' }); }
+    if (this.ownKnob(c)) { const r = d.size ? d.size(c.props)[2] / MM : d.sized ? c.props.h / M / 2 : d.gear ? gearR(c) : d.type === 'wheel' ? c.props.r / M : 1; const [x, y] = spot(c, 0, -r - 26 / this.scale); const [bx, by] = spot(c, 0, -r); out.push({ x, y, bx, by, kind: 'turn' }); }
     if (d.drawn) {
       const P = pointsOf(c);
       if (P.length <= 40) P.forEach(([px, py], k) => out.push({ x: px, y: py, kind: 'point', k }));
-    } else if (d.pts) pointsOf(c).forEach(([x, y], k) => out.push({ x, y, kind: 'end', k }));
+    } else if (d.pts) pointsOf(c).forEach(([x, y], k) => out.push({ x, y, kind: d.optics ? 'point' : 'end', k }));
     return out;
   }
   /** Does this part turn about its own middle, with a knob that turns with it? */
@@ -501,6 +505,14 @@ class Editor {
     if (frame) { this.drag = { ...base, kind: 'turn', frame: { ...frame } }; return; }
     if (grip && grip.kind !== 'end') { this.drag = { ...base, kind: 'grip', grip, comp: grip.c }; return; }
     const comp = this.hitComp(wx, wy, touch);
+    // The picture an instrument shows: dragged, it goes somewhere else on the board by itself.
+    const card = comp && !many && TYPES[comp.type].card && cardBox(comp);
+    if (card && inBox(card, wx, wy) && !inBox((([a, b, x, y]) => [a, b, x - a, y - b])(ownBox(comp)), wx, wy)) {
+      if (!this.sel.has(comp.id)) { this.sel = this.app.withGroups(new Set([comp.id])); this.app.selectionChanged(); }
+      this.drag = { ...base, kind: 'grip', comp, grip: { kind: 'card', dx: wx - card[0] - card[2] / 2, dy: wy - card[1] - card[3] / 2 } };
+      if (touch) this.armHold(base, { kind: 'comp', comp });
+      return;
+    }
     // An end, or a joint: dragged, it takes along everything that meets there.
     const joint = !many && this.hitJoint(wx, wy, touch);
     if (joint && !(comp && TYPES[comp.type].small && !joint.at.some((q) => q.c === comp))) {
@@ -822,7 +834,7 @@ class Editor {
         if (tapped) { const [wx, wy] = this.toWorld(d.sx, d.sy); if (d.target.type === 'tap') this.app.turnTap(d.target); else this.doubleTap(d, wx, wy, d.target); }
         return;
       case 'resize': case 'grip':
-        if (d.moved) { this.app.commit(); this.app.refreshInspector(true); }
+        if (d.moved) { this.app.commit(); this.app.refreshInspector(true); } else if (tapped && d.comp) this.doubleTap(d, d.wx, d.wy, d.comp);
         return;
       case 'pour': return;
       case 'turn':
@@ -1005,6 +1017,7 @@ class Editor {
   snapPoint(x, y, skip, free) {
     this.snapTo = null;
     if (free) return [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
+    if (this.app.optics) return [Math.round(x * 2) / 2, Math.round(y * 2) / 2];      // (on a bench nothing is joined: whole and half steps)
     const r = Math.min(0.9, 13 / this.scale), comps = this.app.scene.components;
     let best = null, d = r;
     for (const c of comps) {
@@ -1106,6 +1119,7 @@ class Editor {
   }
   moveGrip(d, wx, wy, free) {
     if (d.grip.kind === 'point') { const P = pointsOf(d.comp), p = this.snapPoint(wx, wy, new Set([d.comp]), free); P[d.grip.k] = p; setPoints(d.comp, P); return; }
+    if (d.grip.kind === 'card') { const p = d.comp.props, r = (v) => Math.round(v * 4) / 4; p.cx = r(wx - d.grip.dx - d.comp.x) || 0.01; p.cy = r(wy - d.grip.dy - d.comp.y); return; }
     const c = d.comp, g = d.grip, s = (v) => (free ? Math.round(v * 100) / 100 : Math.max(0.5, Math.round(v * 2) / 2));
     if (g.kind === 'radius') c.props.r = +(s(dist2([c.x, c.y], [wx, wy])) * M).toFixed(4);
     else {                                          // a corner: the one across stays where it is
@@ -1191,6 +1205,10 @@ class Editor {
       this.app.viewChanged?.();
     }
     if (this.laser.trail.length || this.pointersBusy) anim = true;
+    // An optics scene: at once roughly, then finely when nothing has changed for a moment.
+    const B = this.app.optics ? this.app.world : null;
+    if (B && this.app.running) B.level = (B.cost ?? 999) < 40 ? 1 : 0;
+    if (B && !this.app.running && B.solved !== null && B.solved < 1 && !this.drag && !this.viewAnim && !this.inertia && performance.now() - this.app.stillSince > 140) { B.level = 1; this.dirty = true; }
     if (anim || this.app.running || this.dirty) { this.dirty = false; this.render(dt); }
   }
 
@@ -1344,12 +1362,16 @@ class Editor {
     }
 
     const g = makeG(ctx, this.colors, { print: this.print, load: (el, spring) => this.loadColor(el, spring) });
+    const bench = app.optics ? net?.world : null;
+    if (bench) { const t0 = performance.now(), v = bench.version; drawLight(g, bench.ready(), { rays: app.scene.settings.rays, pol: app.scene.settings.pol, px: 1 / s }); bench.fresh = bench.version !== v ? t0 : 0; }
     if (app.trails) this.drawTrails(ctx);
     for (const c of this.ordered()) this.drawPart(g, c, app.elOf(c), moving);
     this.drawJoints(g, moving);
     if (moving && net?.world.grains) this.drawGrains(g, net.world.grains);
     if (moving && net && !this.print) this.drawArrows(g);
     if (app.results && !moving) { g.fg = this.colors.fg; app.results.draw(this, g); }
+
+    if (bench) { this.drawCards(g, app.scene.components, (c) => app.elOf(c)); if (bench.fresh && bench.solved) bench.cost = performance.now() - bench.fresh; }
 
     if (live) this.drawTouch(ctx, g);
     // labels (screen space)
@@ -1417,7 +1439,7 @@ class Editor {
     const P = go && !el.body ? nowPoints(el) : P0;
     g.sel = this.sel.has(c.id); g.fg = g.sel ? this.colors.accent : this.colors.fg;
     if (g.sel || graphed) {
-      const b = boxOf(c, P), long = d.pts && c.type !== 'plate' && !d.drawn;
+      const b = d.instrument ? ownBox(c) : boxOf(c, P), long = d.pts && c.type !== 'plate' && !d.drawn;
       ctx.beginPath();
       if (long) P.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
       else if (d.round || d.gear) ctx.arc(c.x, c.y, (b[2] - b[0]) / 2 + 0.3, 0, Math.PI * 2);
@@ -1428,6 +1450,21 @@ class Editor {
     if (el?.loose) el.loose.forEach((on, k) => { if (on && ['spring', 'damper', 'rope', 'actuator'].includes(c.type)) { const [x, y] = P[k]; g.line(x - 0.5, y - 0.2, x + 0.5, y - 0.2, g.fg); for (let i = 0; i < 4; i++) g.line(x - 0.4 + i * 0.28, y - 0.2, x - 0.2 + i * 0.28, y - 0.48, g.fg, 0.7); } });
     d.draw(g, c, P, el);
     ctx.restore();
+  }
+  /** What the instruments of an optics scene show: pictures, curves, numbers. */
+  drawCards(g, comps, elOf) {
+    for (const c of comps) {
+      const d = TYPES[c.type], el = elOf(c);
+      if (!el?.world || (!d.card && !d.live)) continue;
+      g.sel = this.sel?.has(c.id); g.fg = g.sel ? this.colors.accent : g.ink || this.colors?.fg || g.fg;
+      const b = d.card && cardBox(c);
+      g.ctx.save();
+      try {
+        if (b) d.card(g, c, el, b);
+        if (d.live) { const t = d.live(el), o = ownBox(c); if (t) g.text(t, (o[0] + o[2]) / 2, o[3] + 0.75, { size: 0.8, color: g.sel ? g.fg : g.ink || this.colors?.fg }); }
+      } catch (e) { console.error('drawing an instrument', e); }
+      g.ctx.restore();
+    }
   }
   /** The spots where bodies are pinned to one another. */
   drawJoints(g, moving) {
@@ -1627,7 +1664,7 @@ class Editor {
     for (const c of app.scene.components) {
       const p = L.map.get(c.id);
       if (!p || (((!app.atStart && !names) || (app.results && c.type === 'bar')) && TYPES[c.type].builds)) continue;
-      const b = app.atStart ? worldBox(c) : this.boxNow(c), [px, py] = this.toScreen((b[0] + b[2]) / 2 + p.dx, (b[1] + b[3]) / 2 + p.dy);
+      const b = app.atStart ? ownBox(c) : this.boxNow(c), [px, py] = this.toScreen((b[0] + b[2]) / 2 + p.dx, (b[1] + b[3]) / 2 + p.dy);
       ctx.fillText(tr(p.text), px, py);
     }
   }
@@ -1692,7 +1729,7 @@ class Editor {
     canvas.width = W * dpr; canvas.height = H * dpr;
     // (drawn once: kept in ordinary memory, where it outlives a restart of the browser's graphics process)
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const c = { id: '_icon', type, x: 0, y: 0, rot: 0, q: ICON_POINTS[type] || newPoints(type), props: { ...defaultProps(type), ...(ICON_PROPS[type] || {}) } };
+    const c = { id: '_icon', type, x: 0, y: 0, rot: 0, q: ICON_POINTS[type] || newPoints(type), props: { ...defaultProps(type), ...(ICON_PROPS[type] || {}), ...(TYPES[type].card ? { show: false } : {}) } };
     const b = boxOf(c), bw = b[2] - b[0], bh = b[3] - b[1];
     const s = Math.min((W - 6) / bw, (H - 6) / bh, 14);
     ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (W / 2 - ((b[0] + b[2]) / 2) * s), dpr * (H / 2 - ((b[1] + b[3]) / 2) * s));
@@ -1720,7 +1757,10 @@ class Editor {
       else { ctx.fillStyle = 'rgba(128,128,128,0.15)'; ctx.fillRect(p.x, p.y, p.w, p.h); }
     }
     const g = makeG(ctx, colors, { lw: Math.max(0.1, 1.4 / s) });
-    for (const c of Editor.prototype.ordered(comps)) { ctx.save(); try { TYPES[c.type].draw(g, c, pointsOf(c), null); } catch { /* ignore */ } ctx.restore(); }
+    const bench = data.kind === 'optics' ? new OpticsWorld({ components: comps, settings: opticsSettings(data.settings || {}) }) : null;
+    if (bench) try { drawLight(g, bench.ready(0), { rays: 5, pol: bench.scene.settings.pol, px: 1.2 / s }); } catch (e) { console.error(e); }
+    for (const c of Editor.prototype.ordered(comps)) { ctx.save(); try { TYPES[c.type].draw(g, c, pointsOf(c), bench?.els.get(c.id) || null); } catch { /* ignore */ } ctx.restore(); }
+    if (bench) { g.ink = colors.fg; Editor.prototype.drawCards.call({ sel: null, colors }, g, comps, (c) => bench.els.get(c.id)); }
     return cv;
   }
 }
