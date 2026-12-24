@@ -67,6 +67,15 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
 - Previews are worked out with `OPT_THUMB` and kept in the browser (`previewKept`), by the version, the colors and what is in the scene.
 - The keys of the optics parts are in `bindKeys` (`opt`).
 
+## Nova
+
+- `js/nova.js` (the panel and chats are Circuit Lab's, the rest is shared) is the same file in Physics Lab and Chemistry Lab: change both. What differs is in
+  `js/novascene.js`. `js/ai.js` and `js/richtext.js` are Circuit Lab's.
+- `NOVA_GUIDE` in `js/novascene.js` tells Nova how the app is used: when a button, menu item, shortcut or window changes, change it there too.
+- What Nova wants to build is made on a copy of the scene (`novaTry`) and tried out (`NovaScene.tryOut`) before the board is touched. It gives the points; a new part is described to it by its `desc` and values in `js/parts.js` or `js/optparts.js`.
+- After a change to any of it, or to the parts, run `python tests/nova.py`: no AI and no key are needed.
+- The AI key stays in this browser (`localStorage`), never in scenes, files or links.
+
 ## Files
 
 Scenes are `.physlb` files: readable JSON (see `js/files.js`). Whatever a file or a link holds is checked in `accept`

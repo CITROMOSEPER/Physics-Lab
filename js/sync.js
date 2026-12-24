@@ -168,7 +168,7 @@
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
     const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
     const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
-    localStorage.setItem('cl.syncPkce', JSON.stringify({ verifier, state, popup: !!popup, redirect: redirectUri() }));
+    localStorage.setItem('pl.syncPkce', JSON.stringify({ verifier, state, popup: !!popup, redirect: redirectUri() }));
     const url = 'https://www.dropbox.com/oauth2/authorize?' + new URLSearchParams({
       client_id: DROPBOX_KEY, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256',
       redirect_uri: redirectUri(), token_access_type: 'offline', state,
@@ -180,9 +180,9 @@
     const q = new URLSearchParams(location.search);
     if (!q.has('state') || !(q.has('code') || q.has('error'))) return false;
     let pk = null;
-    try { pk = JSON.parse(localStorage.getItem('cl.syncPkce')); } catch (e) {}
+    try { pk = JSON.parse(localStorage.getItem('pl.syncPkce')); } catch (e) {}
     if (!pk || pk.state !== q.get('state')) return false;
-    localStorage.removeItem('cl.syncPkce');
+    localStorage.removeItem('pl.syncPkce');
     history.replaceState(null, '', location.pathname + location.hash);
     authWindow = pk.popup;
     if (!q.has('code')) { if (!pk.popup) whenReady(() => host.toast(tr('syncCancelled'), null, null, 6000)); else window.close(); return true; }
@@ -191,7 +191,7 @@
       auth = { provider: 'dropbox', access: t.access_token, exp: Date.now() + t.expires_in * 1000, refresh: t.refresh_token, account: '' };
       try { auth.account = await dropbox.account(); } catch (e) {}
       await saveAuth();
-      try { localStorage.setItem('cl.syncPing', String(Date.now())); } catch (e) {}   // tells the window that asked
+      try { localStorage.setItem('pl.syncPing', String(Date.now())); } catch (e) {}   // tells the window that asked
       if (pk.popup) { window.close(); whenReady(() => host.toast(tr('syncClose'), null, null, 60000)); return true; }
       whenReady(connected);
     } catch (e) {
@@ -736,7 +736,7 @@
     new MutationObserver(() => { if (settings.classList.contains('open')) { render(); if (usable) loadGoogle().catch(() => {}); } }).observe(settings, { attributes: true, attributeFilter: ['class'] });
     // Signed in from another window (the sign-in popup): pick it up.
     window.addEventListener('storage', async (e) => {
-      if (e.key !== 'cl.syncPing') return;
+      if (e.key !== 'pl.syncPing') return;
       const was = auth;
       await loadAuth();
       if (auth && !was) connected();

@@ -1,10 +1,10 @@
 /* Offline support (as in Whiteboard). Network first, so an online visit always gets the newest
    version; when the network is missing or too slow, the last copy saved on this device is used. */
-const CACHE = 'physicslab-v5';
+const CACHE = 'physicslab-v6';
 const CORE = [
   './', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   // Present only in the multi-file (development) layout; missing files are skipped.
-  'css/wb.css', 'css/style.css', 'js/util.js', 'js/i18n.js', 'js/lang-data.js', 'js/lang.js', 'js/physics.js', 'js/grains.js', 'js/parts.js', 'js/build.js', 'js/loads.js', 'js/optics.js', 'js/chem.js', 'js/optparts.js', 'js/optview.js', 'js/microscope.js', 'js/files.js', 'js/board.js', 'js/editor.js', 'js/graph.js', 'js/icons.js', 'js/examples.js', 'js/optrows.js', 'js/optexamples.js', 'js/bench.js', 'js/store.js', 'js/io.js', 'js/pdf.js', 'js/qr.js', 'js/p2p.js', 'js/share.js', 'js/live.js', 'js/gallery.js', 'js/sync.js', 'js/picker.js', 'js/app.js',
+  'css/wb.css', 'css/style.css', 'js/util.js', 'js/i18n.js', 'js/lang-data.js', 'js/lang.js', 'js/physics.js', 'js/grains.js', 'js/parts.js', 'js/build.js', 'js/loads.js', 'js/optics.js', 'js/chem.js', 'js/optparts.js', 'js/optview.js', 'js/microscope.js', 'js/files.js', 'js/board.js', 'js/editor.js', 'js/graph.js', 'js/icons.js', 'js/examples.js', 'js/optrows.js', 'js/optexamples.js', 'js/bench.js', 'js/store.js', 'js/ai.js', 'js/richtext.js', 'js/nova.js', 'js/novascene.js', 'js/io.js', 'js/pdf.js', 'js/qr.js', 'js/p2p.js', 'js/share.js', 'js/live.js', 'js/gallery.js', 'js/sync.js', 'js/picker.js', 'js/app.js',
   // pdf.js, for opening PDFs offline too.
   'js/vendor/pdfjs/pdf.min.js', 'js/vendor/pdfjs/pdf.worker.min.js',
 ];
@@ -19,8 +19,8 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys()                                          // (only this app's own: its sister apps, at the same address, keep theirs)
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('physicslab-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
