@@ -120,12 +120,12 @@ function placeLabels(comps, size, names) {
     if (!text) continue;
     const b = ownBox(c), P = pointsOf(c), w = textW(text, size), h = size * 1.15, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, spots = [];
     if (d.pts && P.length === 2) {
-      const L = dist2(P[0], P[1]) || 1, nx = -(P[1][1] - P[0][1]) / L, ny = (P[1][0] - P[0][0]) / L, wide = c.type === 'ground' ? 1.5 : c.type === 'spread' ? 1.8 : 0.55, off = wide + (Math.abs(nx) * w + Math.abs(ny) * h) / 2;
+      const L = dist2(P[0], P[1]) || 1, nx = -(P[1][1] - P[0][1]) / L, ny = (P[1][0] - P[0][0]) / L, wide = c.type === 'ground' ? 1.5 : c.type === 'spread' ? 1.8 : d.wide || 0.55, off = wide + (Math.abs(nx) * w + Math.abs(ny) * h) / 2;
       const side = ny > 0.01 || (Math.abs(ny) <= 0.01 && nx < 0) ? -1 : 1, mx = (P[0][0] + P[1][0]) / 2, my = (P[0][1] + P[1][1]) / 2;
       for (const t of [0, 0.2, -0.2]) for (const s of [side, -side]) spots.push([mx + (P[1][0] - P[0][0]) * t + nx * off * s, my + (P[1][1] - P[0][1]) * t + ny * off * s]);
     } else {
       if (d.body && b[2] - b[0] > w + 0.6 && b[3] - b[1] > h + (d.round || d.gear ? 1.6 : 0.4)) spots.push([cx, d.round || d.gear ? cy + (b[3] - b[1]) * 0.25 : cy]);
-      spots.push([cx, b[1] - h * 0.7], [cx, b[3] + h * 0.7], [b[2] + w / 2 + 0.3, cy], [b[0] - w / 2 - 0.3, cy]);
+      spots.push([cx, b[1] - h * 0.7], d.kind && d.live ? [cx, b[1] - h * 0.7] : [cx, b[3] + h * 0.7], [b[2] + w / 2 + 0.3, cy], [b[0] - w / 2 - 0.3, cy]);
     }
     let best = null, least = Infinity;
     spots.forEach(([x, y], i) => {
