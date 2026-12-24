@@ -23,7 +23,7 @@
 
 const M = 0.1;                                  // metres in a grid step
 const TYPES = {};
-const CATEGORIES = ['Bodies', 'Joints', 'Drives', 'Springs and forces', 'Materials', 'Surroundings'];
+const CATEGORIES = ['Bodies', 'Joints', 'Springs and forces', 'Drives', 'Materials', 'Surroundings'];
 const TINTS = { Blue: '#0a84ff', Green: '#30b553', Orange: '#ff9500', Red: '#ff3b30', Purple: '#af52de', Teal: '#30b0c7', Yellow: '#e6b800', Grey: '#8e8e93' };
 
 const def = (d) => { d.props ||= []; TYPES[d.type] = d; return d; };
@@ -229,7 +229,7 @@ def({
 const MOUNT = { key: 'mount', label: 'Mounted on', type: 'select', options: ['board', 'part'], names: { board: 'The board', part: 'The part beneath' }, def: 'board' };
 const spiral = (g, x, y, r, turns = 2.2) => { const ctx = g.ctx; ctx.beginPath(); for (let i = 0; i <= 60; i++) { const t = (i / 60) * turns * Math.PI * 2, q = 0.15 + (r - 0.15) * (i / 60); ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(t) * q, y + Math.sin(t) * q); } ctx.strokeStyle = g.fg; ctx.lineWidth = g.lw; ctx.stroke(); };
 def({
-  type: 'twist', name: 'Torsion spring', cat: 'Joints', prefix: 'Q', desc: 'A joint that springs back to the angle it was built at', small: true,
+  type: 'twist', name: 'Torsion spring', cat: 'Springs and forces', prefix: 'Q', desc: 'A joint that springs back to the angle it was built at', small: true,
   props: [{ key: 'k', label: 'Stiffness', unit: 'N·m/rad', def: 5, min: 0 }, { key: 'c', label: 'Damping', unit: 'N·m·s/rad', def: 0.05, min: 0 }, { key: 'rest', label: 'Wound up by', unit: '°', def: 0 }, MOUNT],
   ...atPoint(0.8),
   draw(g, c, P) { const [x, y] = P[0]; g.circle(x, y, 0.78, g.fg, g.bg); spiral(g, x, y, 0.7); },
@@ -462,3 +462,6 @@ def({
 
 /** What a part shows: [name, value] for the parameters and the hover. */
 const readout = (c, el, w) => (TYPES[c.type].measures || []).filter((m) => !(el.body?.fixed && m.key !== 'x' && m.key !== 'y')).map((m) => [m.label, fmtQ(m.get(el, w), m.unit)]);
+
+/* Listed after the plain spring, though it is written with the joints. */
+{ const all = Object.values(TYPES), t = TYPES.twist, L = all.filter((d) => d !== t); L.splice(L.indexOf(TYPES.spring) + 1, 0, t); for (const d of all) delete TYPES[d.type]; for (const d of L) TYPES[d.type] = d; }

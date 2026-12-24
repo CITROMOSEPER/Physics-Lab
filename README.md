@@ -14,9 +14,9 @@ plain scripts, so it opens straight from disk and can be served as it is.
   friction and bounce, ropes over pulleys, end stops, and motors that can stall. `tests/run.py` compares it with formulas.
 - **Parts**
   - *Bodies*: bar (also slotted), plate, block, wheel, gear, ring gear, and a **shape** of any outline, drawn by hand.
-  - *Joints*: fixed pivot, pin, rail, roller support, clamp, weld, torsion spring.
+  - *Joints*: fixed pivot, pin, rail, roller support, clamp, weld.
   - *Drives*: motor (steady speed, swinging, steady torque), actuator, belt.
-  - *Springs and forces*: spring (with damping, a shock absorber), damper, rope, force, spread load, moment.
+  - *Springs and forces*: spring (with damping, a shock absorber), torsion spring, damper, rope, force, spread load, moment.
   - *Materials*: water, oil, honey, sand, gravel, jelly, and a tap that pours them, opened and closed by its handle.
   - *Surroundings*: ground, pen (draws the path of a spot), text.
 - **Water, sand and jelly** as thousands of particles that push the solid parts and are pushed by them, drawn at the start or poured in by hand while it runs: things float at about
