@@ -482,7 +482,8 @@
       if (!this.settings.trails) return;
       for (const e of this.move) {
         if (e.gone || e.down || e.phase === 'pad') continue;
-        const add = (T, x, y) => { const n = T.length; if (n && Math.hypot(x - T[n - 2], y - T[n - 1]) < (e.i < this.big.length ? 0.12 : e.phase === 'up' ? 0.003 : 0.05)) return; T.push(x, y); const most = e.i < this.big.length ? 2400 : 16000; if (T.length > most) T.splice(0, most >> 3); };
+        const h = e.i >= this.big.length && e.main ? Math.hypot(e.X - e.main.X, e.Y - e.main.Y) - e.main.R : 0, gap = e.i < this.big.length ? 0.12 : e.main && h < 0.02 * e.main.R ? clamp((0.05 * h) / this.unit, 2e-5, 0.003) : e.phase === 'up' ? 0.003 : 0.05;        // (low down a path is a small one: it needs its points close together)
+        const add = (T, x, y) => { const n = T.length; if (n && Math.hypot(x - T[n - 2], y - T[n - 1]) < gap) return; T.push(x, y); const most = e.i < this.big.length ? 2400 : 16000; if (T.length > most) T.splice(0, most >> 3); };
         add(e.trail, ...this.toBoard(e.X, e.Y));
         if (this.seenBy) add(e.trail2 ||= [], ...(this.out ? this.toBoard(e.X, e.Y, ...this.seenBy) : this.toBoard(e.X, e.Y, null)));      // (and as it looks the other way: one may change over)
       }
@@ -531,14 +532,14 @@
             if (e.gone || e.from || !A.paths.has(e.id)) continue; const L = A.paths.get(e.id), q = w.toBoard(e.X, e.Y), l = L[L.length - 1];
             if ((e.next || 0) !== seen.get(e.id)) { seen.set(e.id, e.next); A.marks.push([...q, e.id]); }
             if (e.down) { if (!e.told) { e.told = true; L.push(q); A.marks.push([...q, e.id, 'x']); } continue; }
-            if (Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.03) { L.push(q); A.pts++; }
+            if (Math.hypot(q[0] - l[0], q[1] - l[1]) > near_(e, w)) { L.push(q); A.pts++; }
           }
         };
       }
       const t0 = performance.now(), w = A.w; w.budget = 4;
       // (steps short enough for a smooth line)
       while (w.t < A.end && A.pts < 30000 && performance.now() - t0 < ms) {
-        let d = Infinity; for (const e of w.small) if (!e.down && e.main && e.phase !== 'pad') d = Math.min(d, (0.03 * Math.hypot(e.X - e.main.X, e.Y - e.main.Y)) / (Math.hypot(e.VX - e.main.VX, e.VY - e.main.VY) || 1));
+        let d = Infinity; for (const e of w.small) if (!e.down && e.main && e.phase !== 'pad') d = Math.min(d, Math.max(0.2, (2 * near_(e, w) * w.unit) / (Math.hypot(e.VX - e.main.VX, e.VY - e.main.VY) || 1)), (0.03 * Math.hypot(e.X - e.main.X, e.Y - e.main.Y)) / (Math.hypot(e.VX - e.main.VX, e.VY - e.main.VY) || 1));
         if (d === Infinity) d = w.small.some((e) => e.phase === 'pad') ? 60 : A.end - w.t; if (!(w.advance(Math.min(A.end - w.t, Math.max(d, (A.end - this.t) / 1e5))) > 0)) break;
       }
       A.done = w.t >= A.end * (1 - 1e-12) || A.pts >= 30000;
@@ -586,7 +587,10 @@
       ctx.restore();
     }
     over(g, look) {
-      const px = look.px;
+      const px = look.px, on = look.live && !this.spinTo && this.settings.paths && this.move.find((e) => e.id === (this.settings.follow || window.app?.flight?.id) && e.i >= this.big.length), fd = window.app?.flight;
+      if (on && fd && !on.gone && !on.down && on.phase !== 'pad' && on.main) {                  // (the highest and the lowest point of the one it is about, and when it is there)
+        const o = this.orbit(on), P = on.main; if (o && o.e < 1) { fd.vel = [on.VX - P.VX, on.VY - P.VY]; const T = fd.when(o); for (const [k, r, s, m] of [[-1, o.far, '▲', T.far], [1, o.near, '▼', T.near]]) { if (r < P.R * 1.0001 || r > P.soi) continue; const [x, y] = this.toBoard(P.X + k * r * Math.cos(o.w), P.Y + k * r * Math.sin(o.w)), [cx, cy] = P.P[0], d = Math.hypot(x - cx, y - cy) || 1; if (d < 30 * px || Math.abs(o.far - o.near) < 0.004 * o.far) continue; disc(g, x, y, 4 * px, '#2f9bff', '#ffffff'); g.text(`${s} ${fd.long(r - P.R)} · ${fd.clock(m)}`, x + ((x - cx) / d) * 20 * px, y + ((y - cy) / d) * 16 * px, { size: 12 * px, color: g.fg }); } }
+      }
       for (const e of this.move) {
         if (e.gone || e.t0 !== undefined && e.p.start !== 'speed') continue;
         if (this.t === 0 && e.p.start === 'speed' && look.live) { const [x, y] = aimOf(e.c, this); arrow(g, e.P[0], [x, y], '#30b553', 1.4); }
@@ -600,6 +604,8 @@
       }
     }
   }
+  /** How far apart (on the board) the points of a path ahead are: close together near the ground, where a whole hop is short. */
+  const near_ = (e, w) => (e.main ? clamp((0.1 * (Math.hypot(e.X - e.main.X, e.Y - e.main.Y) - e.main.R)) / w.unit, 2e-5, 0.03) : 0.03);
   const colorOf = (e, g) => (e.color === '#111114' ? g.muted : e.color || TINTS[e.p.color] || g.on);
   /** Where the arrow of a starting speed ends. */
   const aimOf = (c, w) => { const e = w?.els.get(c.id), k = (3.5 * c.props.v * 1000) / (e?.vc || 1e4), a = c.props.way * RAD; return [c.x + Math.max(0.6, k) * Math.cos(a), c.y - Math.max(0.6, k) * Math.sin(a)]; };
@@ -726,7 +732,7 @@
     { key: 'ideal', label: 'Endless fuel', type: 'bool', def: true }, { key: 'dry', label: 'Empty mass', unit: 't', def: 5, min: 1e-3, max: 1e6, when: (p) => !p.ideal }, { key: 'fuel', label: 'Fuel', unit: 't', def: 10, min: 0, max: 1e7, when: (p) => !p.ideal }, { key: 'isp', label: 'Specific impulse', unit: 's', def: 320, min: 10, max: 1e5, when: (p) => !p.ideal, tip: 'How well the engine uses its fuel: 300 s for a chemical one, 3000 s for an ion engine' },
     { key: 'thrust', label: 'Thrust', unit: 'kN', def: 0, min: 0, max: 1e6, tip: '0: burns are done at once' }, { key: 'am', label: 'Air resistance (area to mass)', unit: 'm²/kg', def: 0.005, min: 0, max: 100 }, { key: 'color', label: 'Color', type: 'color', def: 'Red' }],
     measures: [...HIGH, { key: 'fuel', label: 'Fuel left', unit: 't', get: (e) => (e.p.ideal ? NaN : e.left ?? e.p.fuel) }, { key: 'nudge', label: 'Push to hold its place', unit: 'm/s²', get: (e) => (e.keeps ? e.nudge || 0 : NaN) }],
-    inspect: (app, s, c) => planRows(app, s, c),
+    inspect(app, s, c) { app.actions(s.parentNode, [['enter', 'Fly along', () => app.flight.open(c.id), 'wide']]); planRows(app, s, c); },
     draw(g, c, P, el) {
       const [x, y] = P[0], ctx = g.ctx, r = seen(0.36, g), col = TINTS[c.props.color] || g.fg; let a = 0; if (el?.main) { const w = el.world, [x1, y1] = w.toBoard(el.X + (el.VX - (w.frameOf || el.main).VX) , el.Y + (el.VY - (w.frameOf || el.main).VY)), [x0, y0] = w.toBoard(el.X, el.Y); if (x1 !== x0 || y1 !== y0) a = Math.atan2(y1 - y0, x1 - x0); }
       ctx.save(); ctx.translate(x, y); ctx.rotate(a); const lw = Math.min(g.lw, r * 0.25);

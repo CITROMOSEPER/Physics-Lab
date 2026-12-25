@@ -14,7 +14,7 @@ const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform ==
 const DEFAULT_SETTINGS = {
   loadColors: true, speeds: false, forces: false, showValues: true, showNames: false, gridStyle: 'dots', tooltips: true,
   theme: 'system', canvas: 'theme', canvasCustom: '#f4f1e8',
-  inspector: true, scope: false, scopeH: 230,
+  inspector: true, scope: false, deck: true, scopeH: 230,
   lang: '',                             // the interface's language ('' : as the device prefers; js/lang.js)
   orient: 'landscape', offPage: false, zoomLock: false, hLock: false,
   dockEdge: 'bottom', simEdge: 'top', inspEdge: 'left',      // where the dock, the simulation bar and the parameters are docked
@@ -1358,7 +1358,8 @@ class App {
       }
       this.orient(p, edge);
       el.style.maxWidth = upright ? '' : Math.max(120, U.r - U.l) + 'px';
-      el.style.maxHeight = upright ? Math.max(120, off.bottom - off.top) + 'px' : '';
+      const hud = upright && el === insp && document.body.classList.contains('flight-bar') ? $('#flight-hud').offsetHeight + GAP : 0;        // (a flight's instruments lie beneath the parameters)
+      el.style.maxHeight = upright ? Math.max(120, off.bottom - off.top - hud) + 'px' : '';
       if (el.id === 'dock') this.fitDock(upright ? off.bottom - off.top : U.r - U.l);
       const w = el.offsetWidth, h = el.offsetHeight;
       let x, y;
@@ -1524,7 +1525,7 @@ class App {
   }
   slider(el, { get, set, end, text }) {
     let id = null;
-    const vert = () => !!el.closest('#bar-sim.vert');
+    const vert = () => !!el.closest('#bar-sim.vert') || el.classList.contains('vert');
     const at = (e) => { const r = el.getBoundingClientRect(); return clamp(vert() ? (r.bottom - e.clientY) / r.height : (e.clientX - r.left) / r.width, 0, 1); };
     const show = () => {
       const t = clamp(get(), 0, 1);

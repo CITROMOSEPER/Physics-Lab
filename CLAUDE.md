@@ -62,7 +62,7 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
   A new effect gets a check there. What each is worked out with, and its limits, is in `docs/space-heat-fields.md`: keep it in step.
 - Space is SI inside, y up, seen from above the orbits; a spacecraft's burns are one text (`readPlan`), as in the file and for Nova.
 - Rockets: a design is one text, its parts from the top down (`Rocketry.read` in `js/rocket.js`, which only takes what it knows, within limits), as in the file, the workshop and for
-  Nova. `js/space.js` flies them, `js/flight.js` shows them and passes on the controls. After a change of an engine, a part or the guidance, every preset must still reach its orbit
+  Nova. `js/space.js` flies them, `js/flight.js` shows them (and spacecraft) from beside and passes on the controls, `js/flightdeck.js` has the instruments. After a change of an engine, a part or the guidance, every preset must still reach its orbit
   or land (`tests/space.js`), and “Launch, then to the Moon” its Moon: its plan's angle and speed depend on the rocket.
 - What lies on a planet's ground or hangs in its air (smoke, wrecks, pads) is kept as an angle on the planet that turns (`turnRate`), never as a place: the ground moves at 465 m/s.
 - A scene with `frame`/`turn` set can be watched from outside (`outside`); every path is kept both ways (`trail`, `trail2`).

@@ -1,6 +1,6 @@
 'use strict';
 // Rockets seen from beside them, and the workshop they are built in. The view draws what js/space.js has worked out, in its true size, from a landing leg to
-// the whole planet; the bar beneath it shows how the flight goes and, when you are the pilot, steers it.
+// the whole planet; js/flightdeck.js has the instruments.
 
 class Flight {
   constructor(app) {
@@ -8,7 +8,9 @@ class Flight {
     this.buildHud(); this.buildShop();
   }
   /** The rocket it is about, as it flies now. */
-  get el() { const e = this.id && this.app.scene.kind === 'space' ? this.app.world?.els.get(this.id) : null; return e?.veh ? e : null; }
+  get el() { const e = this.id && this.app.scene.kind === 'space' ? this.app.world?.els.get(this.id) : null; return e && (e.veh || e.c.type === 'craft') ? e : null; }
+  /** How long and wide it is, m: a spacecraft without stages is a probe of this size. */
+  size(e) { return e.veh ? [Rocketry.length(e.veh), Rocketry.widest(e.veh)] : [7, 19]; }
   get mine() { return this.el?.p.pilot === 'hand'; }
   /** What the view goes along with: the rocket, or a piece that has dropped off it. */
   get seen() { const e = this.el; if (!e) return null; const d = this.watch && this.app.world.shedding.find((o) => o.id === this.watch && !o.gone); return d && d.main ? d : e; }
@@ -17,10 +19,12 @@ class Flight {
   other(step = 1) { const e = this.el; if (!e) return; const L = this.pieces(), i = L.indexOf(this.seen), n = L[(i + step + L.length) % L.length]; this.look(n.id); }
   look(id) { this.watch = id === this.id ? null : id; this.wait = null; this.app.editor.dirty = true; this.update(true); }
 
+  /** What can be looked at from beside it. */
+  can(c) { return !!c && (c.type === 'rocket' || c.type === 'craft'); }
   open(id, { run = false, zoom = 0 } = {}) {
-    const c = this.app.scene.components.find((o) => o.id === id && o.type === 'rocket'); if (!c) return;
-    this.id = id; this.on = true; this.watch = null; this.wait = null; this.leave = 0; this.smoke = []; const e = this.el, L = e ? Math.max(8, Rocketry.length(e.veh)) : 40; this.z = zoom || (this.app.editor.H * 0.34) / L; this.want = this.z; this.app.editor.sel = new Set(); this.app.selectionChanged();
-    const S = this.app.scene.settings; if (S.rate > 20) { this.was = [S, S.rate]; S.rate = 10; this.app.updateSpeedTitle(); }       // (on the map it goes on as fast as before)
+    const c = this.app.scene.components.find((o) => o.id === id && this.can(o)); if (!c) return;
+    this.id = id; this.on = true; this.watch = null; this.wait = null; this.leave = 0; this.smoke = []; const e = this.el, L = e ? Math.max(8, this.size(e)[0]) : 40; this.z = zoom || (this.app.editor.H * 0.34) / L; this.want = this.z; this.app.editor.sel = new Set(); this.app.selectionChanged();
+    const S = this.app.scene.settings; if (S.rate > 20 && e?.veh && (e.phase !== 'orbit' || this.mine)) { this.was = [S, S.rate]; S.rate = 10; this.app.updateSpeedTitle(); }       // (on the map it goes on as fast as before)
     if (run) this.app.setRunning(true); this.show();
   }
   close() { this.on = false; const S = this.app.scene.settings; if (this.was?.[0] === S && S.rate === 10) { S.rate = this.was[1]; this.app.updateSpeedTitle(); } this.was = null; this.show(); if (this.el && this.app.scene.settings.follow !== this.id) this.app.track(this.id, true); }
@@ -33,27 +37,26 @@ class Flight {
   /** Zooming in on the map: at a rocket, that ends beside it. Says whether it did. */
   nearer(sx, sy, scale) {
     const app = this.app, w = app.world; if (this.on || app.scene.kind !== 'space' || !w?.small || app.sheetOpen()) return false; const ed = app.editor;
-    const at = (e) => { const [x, y] = e.P[0]; return Math.hypot(x * ed.scale + ed.ox - sx, y * ed.scale + ed.oy - sy); }, L = w.small.filter((e) => e.c.type === 'rocket' && e.main && !e.gone && (at(e) < 110 || app.scene.settings.follow === e.id)).sort((a, b) => at(a) - at(b)), e = L[0];
+    const at = (e) => { const [x, y] = e.P[0]; return Math.hypot(x * ed.scale + ed.ox - sx, y * ed.scale + ed.oy - sy); }, L = w.small.filter((e) => this.can(e.c) && e.main && !e.gone && (at(e) < 110 || app.scene.settings.follow === e.id)).sort((a, b) => at(a) - at(b)), e = L[0];
     if (!e || scale / w.unit < this.edge(e.main)[1]) return false;
     this.fade(); const watch = this.id === e.id ? this.watch : null; this.open(e.id, { zoom: scale / w.unit }); this.watch = watch; return true;
   }
   /** One picture turns into the other. */
   fade() { const cv = this.app.editor.cv, r = cv.getBoundingClientRect(), o = document.createElement('canvas'); if (!r.width || document.hidden) return; o.width = cv.width; o.height = cv.height; try { o.getContext('2d').drawImage(cv, 0, 0); } catch { return; } o.className = 'flight-fade'; Object.assign(o.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); cv.after(o); requestAnimationFrame(() => requestAnimationFrame(() => { o.style.opacity = 0; })); setTimeout(() => o.remove(), 450); }
   /** The scene has changed: is there still a rocket to look at? */
-  check() { if (this.id && !this.app.scene.components.some((o) => o.id === this.id && o.type === 'rocket')) { this.id = null; this.on = false; } if (this.app.scene.kind !== 'space') { this.on = false; this.id = null; } this.show(); }
-  show() { document.body.classList.toggle('flight', this.on); this.hud.hidden = !(this.on || (this.id && this.el && !this.app.atStart)); document.body.classList.toggle('flight-bar', !this.hud.hidden); this.app.editor.dirty = true; this.names(); this.update(true); }
+  check() { if (this.id && !this.app.scene.components.some((o) => o.id === this.id && this.can(o))) { this.id = null; this.on = false; } if (this.app.scene.kind !== 'space') { this.on = false; this.id = null; } this.show(); }
 
   /* ================= the view ================= */
   render(ctx, W, H) {
     const app = this.app, w = app.world, me = this.el; if (!me || !me.main) { this.on = false; this.show(); return; }
     if (this.wait) { const d = w.shedding.find((o) => o.from === me.id && o.auto); if (d) { this.watch = d.id; this.wait = null; } }                 // (an example that wants to show the stage that comes back)
     const e = this.seen;
-    const P = e.main, q = w.sight(e), L = Rocketry.length(e.veh), ins = app.insets ? app.insets() : { left: 0, right: 0, top: 0, bottom: 0 }, cx = ins.left + (W - ins.left - ins.right) / 2, cy = ins.top + (H - ins.top - Math.max(ins.bottom, this.hud.offsetHeight + 24)) / 2; this.z *= Math.exp(Math.log(this.want / this.z) * 0.18); const z = this.z, [out] = this.edge(P);
+    const P = e.main, q = w.sight(e), L = this.size(e)[0], ins = app.insets ? app.insets() : { left: 0, right: 0, top: 0, bottom: 0 }, shake = this.shaking(e, q), cx = ins.left + (W - ins.left - ins.right) / 2 + shake[0], cy = ins.top + (H - ins.top - Math.max(ins.bottom, this.hud.offsetHeight + 24)) / 2 + shake[1]; this.z *= Math.exp(Math.log(this.want / this.z) * 0.18); const z = this.z, [out] = this.edge(P);
     if (z < out * 1.02 && this.want < z) { this.toMap(); return; }
     if (this.leave && me.phase === 'orbit') { const n = this.leave; this.leave = 0; this.toMap(n); return; }          // (an example that goes on on the map)
     // up on the screen is away from the ground; the middle of the rocket is in the middle
     // (far out it turns until it lies as the map does)
-    const ux = q.ux, uy = q.uy, near = clamp(Math.log(z / out) / Math.log(12), 0, 1), k0 = near * near * (3 - 2 * near), B = Math.PI / 2 + Math.atan2(-ux, uy) * k0, sux = Math.cos(B), suy = Math.sin(B), tx = suy, ty = -sux, on = e.phase === 'pad' ? 1 : 1, half = (L / 2) * on, mx = e.X + Math.cos(e.th) * half, my = e.Y + Math.sin(e.th) * half;
+    const ux = q.ux, uy = q.uy, near = clamp(Math.log(z / out) / Math.log(12), 0, 1), k0 = near * near * (3 - 2 * near), B = Math.PI / 2 + Math.atan2(-ux, uy) * k0, sux = Math.cos(B), suy = Math.sin(B), tx = suy, ty = -sux, on = e.phase === 'pad' ? 1 : 1, half = (L / 2) * on, th0 = this.heading(e), mx = e.X + (e.veh ? Math.cos(th0) * half : 0), my = e.Y + (e.veh ? Math.sin(th0) * half : 0);
     const at = (X, Y) => { const dx = X - mx, dy = Y - my; return [cx + (dx * tx + dy * ty) * z, cy - (dx * sux + dy * suy) * z]; };
     this.sky(ctx, W, H, q, P, at); const spin = w.turnRate(P) * w.t;
     // the ground, as far as it can be seen
@@ -67,19 +70,22 @@ class Flight {
     this.scenery(ctx, W, H, P, a0, spin, at, z, q);
     if (e.site && e.site.on === P) this.launchPad(ctx, e, P, spin, at, z, L);
     this.smokes(ctx, w, P, spin, at, z, q);
-    if (z < 0.02) this.path(ctx, w, e, at);
+    if (L * z < 60) this.path(ctx, w, e, at);
     // the other rockets and the pieces that have dropped off
     const all = [...w.small.filter((o) => o !== e && !o.gone), e];
     for (const o of all) {
-      if (o.boom) { this.crashed(ctx, o, w, at, z, P, a0); continue; } const v = o.veh, [x, y] = at(o.X, o.Y), l = v ? Rocketry.length(v) : 6, big = l * z, c = o.c.type === 'rocket' ? o.c.name : ''; if (x < -400 - big || x > W + 400 + big || y < -400 - big || y > H + 400 + big) { if ((o.from === e.id || o.id === e.from || o.from === e.from) && o !== e) this.pointer(ctx, W, H, x, y, o, e); continue; }
-      const col = TINTS[o.p.color] || '#ff9500'; let tilt = o.th; if (o === e || v) { o.shown = o.shown === undefined ? o.th : o.shown + Math.atan2(Math.sin(o.th - o.shown), Math.cos(o.th - o.shown)) * (app.running && app.scene.settings.rate <= 20 ? 0.25 : 1); tilt = o.shown; }
+      if (o.boom) { this.crashed(ctx, o, w, at, z, P, a0); continue; } const v = o.veh, [x, y] = at(o.X, o.Y), l = this.size(o)[0], big = l * z, c = this.can(o.c) ? o.c.name : ''; if (x < -400 - big || x > W + 400 + big || y < -400 - big || y > H + 400 + big) { if ((o.from === e.id || o.id === e.from || o.from === e.from) && o !== e) this.pointer(ctx, W, H, x, y, o, e); continue; }
+      const col = TINTS[o.p.color] || '#ff9500'; let tilt = o.th ?? this.heading(o); if (o === e && v || v) { o.shown = o.shown === undefined ? o.th : o.shown + Math.atan2(Math.sin(o.th - o.shown), Math.cos(o.th - o.shown)) * (app.running && app.scene.settings.rate <= 20 ? 0.25 : 1); tilt = o.shown; }
       const sx = Math.cos(tilt) * tx + Math.sin(tilt) * ty, sy = Math.cos(tilt) * sux + Math.sin(tilt) * suy, rot = Math.atan2(sx, sy); ctx.save();
-      if (big < 14 || !v) { ctx.translate(x, y); ctx.rotate(rot); ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(4.5, 6); ctx.lineTo(-4.5, 6); ctx.closePath(); ctx.fillStyle = o === e ? '#ffffff' : col; ctx.fill(); ctx.strokeStyle = '#0a84ff'; ctx.lineWidth = o === e ? 2 : 0; if (o === e) ctx.stroke(); if (v?.thr > 0 && o.F) { ctx.beginPath(); ctx.moveTo(-3, 7); ctx.lineTo(0, 16); ctx.lineTo(3, 7); ctx.fillStyle = '#ff9f0a'; ctx.fill(); } ctx.restore(); if (c && o !== e) this.label(ctx, c, x, y - 16); continue; }
+      if (big < 14 || (!v && o.c.type !== 'craft')) { ctx.translate(x, y); ctx.rotate(rot); ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(4.5, 6); ctx.lineTo(-4.5, 6); ctx.closePath(); ctx.fillStyle = o === e ? '#ffffff' : col; ctx.fill(); ctx.strokeStyle = '#0a84ff'; ctx.lineWidth = o === e ? 2 : 0; if (o === e) ctx.stroke(); if (v?.thr > 0 && o.F) { ctx.beginPath(); ctx.moveTo(-3, 7); ctx.lineTo(0, 16); ctx.lineTo(3, 7); ctx.fillStyle = '#ff9f0a'; ctx.fill(); } ctx.restore(); if (c && o !== e) this.label(ctx, c, x, y - 16); continue; }
       ctx.translate(x, y); ctx.rotate(rot); ctx.scale(z, -z);
-      if (o.veh.st[0]?.booster && o.veh.alone) this.empty(ctx, o.veh.st[0], col, 1 / z); else Rocketry.draw(ctx, v, { px: 1 / z, color: col, pr: o.see?.pr ?? q.pr, legs: o.phase === 'pad' || (Rocketry.now(v)?.legs && (o.see?.h ?? 1e9) < 2500 && (o.see?.vr ?? 0) < 0), chute: v.full ?? 1, fuel: false });
+      if (!v) this.probe(ctx, col, 1 / z, !!o.burn || (o.flash !== undefined && w.t > 0 && w.t - o.flash < (app.scene.settings.rate || 1) * 0.35), -l / 2);
+      else if (o.veh.st[0]?.booster && o.veh.alone) this.empty(ctx, o.veh.st[0], col, 1 / z); else Rocketry.draw(ctx, v, { px: 1 / z, color: col, pr: o.see?.pr ?? q.pr, legs: o.phase === 'pad' || (Rocketry.now(v)?.legs && (o.see?.h ?? 1e9) < 2500 && (o.see?.vr ?? 0) < 0), chute: v.full ?? 1, fuel: false });
+      if (v) this.effects(ctx, o, v, l, z);
       if (o.flux > 3e4 && v) { const k = clamp(o.flux / 1.5e6, 0.12, 0.9), go = Math.atan2(o.see.gy, o.see.gx) - o.th, front = Math.cos(go) > 0 ? l : 0, d = Rocketry.widest(v), s = Math.cos(go) > 0 ? 1 : -1, q3 = ctx.createRadialGradient(0, front, d * 0.2, 0, front - s * d * 0.6, d * 1.9); q3.addColorStop(0, `rgba(255,225,170,${k})`); q3.addColorStop(0.5, `rgba(255,120,40,${k * 0.6})`); q3.addColorStop(1, 'rgba(255,70,20,0)'); ctx.beginPath(); ctx.ellipse(0, front - s * d * 0.8, d * 1.5, d * 2, 0, 0, 7); ctx.fillStyle = q3; ctx.fill(); }
       ctx.restore(); if (c && o !== e) this.label(ctx, c, x, y - big - 12);
     }
+    if (this.puff && performance.now() - this.puff < 700) { const s = (performance.now() - this.puff) / 700, [x, y] = at(e.X, e.Y); for (let i = 0; i < 9; i++) { const a = i * 0.698 + 0.3, r = (6 + 40 * s) * Math.max(0.4, Math.min(2, z / 4)); ctx.beginPath(); ctx.arc(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.6, (4 + 10 * s) * Math.max(0.4, Math.min(2, z / 4)), 0, 7); ctx.fillStyle = `rgba(230,232,238,${0.45 * (1 - s)})`; ctx.fill(); } app.editor.dirty = true; }
     // how large things are
     const bar = niceLen(110 / z), bx = ins.left + 18, by = ins.top + 14; ctx.fillStyle = ctx.strokeStyle = q.rho > 0.25 ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by + 6); ctx.lineTo(bx + bar * z, by + 6); ctx.lineTo(bx + bar * z, by); ctx.stroke(); ctx.font = `600 12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(bar >= 1000 ? `${bar / 1000} km` : `${bar} m`, bx, by + 11);
     if (app.running || Math.abs(this.want - z) > z * 0.01) app.editor.dirty = true;
@@ -106,6 +112,7 @@ class Flight {
   soil(P) { return { earth: ['#6fa757', '#4a6b3a'], moon: ['#a9a69f', '#6f6c66'], mars: ['#c26a41', '#7d3f26'], mercury: ['#9c9691', '#5f5a55'], venus: ['#c9a25f', '#7f6237'], io: ['#dccb5a', '#9a8a2c'], titan: ['#b58a3d', '#6d5120'], europa: ['#d9d2c4', '#a39a89'] }[P.p.which] || [P.color === '#111114' ? '#222' : P.color, mix(P.color, '#000000', 0.45)]; }
   /** Bushes, rocks and clouds: fixed to the ground, so that one sees how fast it goes by. */
   scenery(ctx, W, H, P, a0, spin, at, z, q) {
+    if (q.h * z > 4 * H + 9000 * z) return;
     const green = P.p.which === 'earth', each = (gap, seen, fn) => { if (gap * z < seen) return; const n = Math.ceil(W / z / gap / 2) + 2, k0 = Math.round(((a0 - spin) * P.R) / gap); if (n > 90) return; for (let i = -n; i <= n; i++) { const k = k0 + i, r = Math.abs(Math.sin(k * 127.1 + 3.7) * 43758.5453) % 1; fn(k, r, (s, h) => { const a = ((k + s) * gap) / P.R + spin; return at(P.X + (P.R + h) * Math.cos(a), P.Y + (P.R + h) * Math.sin(a)); }); } };
     if (P.rho > 0.5) each(2600, 40, (k, r, pos) => { const [x, y] = pos(r, 2200 + r * 5200), s = (500 + r * 700) * z; ctx.fillStyle = 'rgba(255,255,255,0.5)'; for (const [a, b, c] of [[0, 0, 1], [-0.7, 0.12, 0.6], [0.75, 0.1, 0.65]]) { ctx.beginPath(); ctx.ellipse(x + a * s, y + b * s, c * s, c * s * 0.32, 0, 0, 7); ctx.fill(); } });
     each(23, 9, (k, r, pos) => { if (r < 0.35) return; const [x, y] = pos(r, 0), s = (green ? 0.8 + r * 2.2 : 0.4 + r * 1.6) * z; ctx.beginPath(); if (green && r > 0.75) { ctx.fillStyle = '#5b4632'; ctx.fillRect(x - s * 0.09, y - s * 1.2, s * 0.18, s * 1.2); ctx.fillStyle = '#3f7a3c'; ctx.moveTo(x - s * 0.7, y - s * 0.7); ctx.lineTo(x, y - s * 3); ctx.lineTo(x + s * 0.7, y - s * 0.7); } else { ctx.fillStyle = green ? '#548a43' : 'rgba(0,0,0,0.2)'; ctx.ellipse(x, y, s, s * 0.6, 0, Math.PI, 0); } ctx.fill(); });
@@ -113,7 +120,7 @@ class Flight {
     void q; void H;
   }
   launchPad(ctx, e, P, spin, at, z, L) {
-    if (z < 0.25) return; const a = e.site.a + spin, [x, y] = at(P.X + P.R * Math.cos(a), P.Y + P.R * Math.sin(a)); if (x < -900 || x > innerWidth + 900) return; const first = Rocketry.build(Rocketry.read(Rocketry.design(e.p))), l = Rocketry.length(first), d = Rocketry.widest(first); void L; if (e.p.start !== 'ground') return;
+    if (e.p.start === 'ground') this.base(ctx, e, P, spin, at, z); if (z < 0.25) return; const a = e.site.a + spin, [x, y] = at(P.X + P.R * Math.cos(a), P.Y + P.R * Math.sin(a)); if (x < -900 || x > innerWidth + 900) return; const first = Rocketry.build(Rocketry.read(Rocketry.design(e.p))), l = Rocketry.length(first), d = Rocketry.widest(first); void L; if (e.p.start !== 'ground') return;
     ctx.fillStyle = '#8b8d92'; ctx.fillRect(x - (d + 9) * z, y - 0.2 * z, (2 * d + 18) * z, 1.6 * z); if (l < 9) return; const X = x + (d / 2 + 4.5) * z, h = l * 0.92 * z, b = 3.2 * z; ctx.strokeStyle = '#b8443a'; ctx.lineWidth = Math.max(1, 0.22 * z); ctx.beginPath(); ctx.moveTo(X, y); ctx.lineTo(X, y - h); ctx.moveTo(X + b, y); ctx.lineTo(X + b, y - h); const n = Math.max(3, Math.round(h / b)); for (let i = 0; i < n; i++) { const y1 = y - (h * i) / n, y2 = y - (h * (i + 1)) / n; ctx.moveTo(X, y1); ctx.lineTo(X + b, y2); ctx.moveTo(X, y2); ctx.lineTo(X + b, y2); } if (e.phase === 'pad' && !e.landed) for (const k of [0.55, 0.86]) { ctx.moveTo(X, y - h * k); ctx.lineTo(x + (d / 2) * z, y - h * k); } ctx.stroke();
   }
   smokes(ctx, w, P, spin, at, z, q) {
@@ -128,76 +135,66 @@ class Flight {
     while (S.length && (now_ - S[0].at > 7000 || S.length > 900)) S.shift();
     for (const s of S) { const t = (now_ - s.at) / 1000, r = s.d * (0.45 + 1.5 * Math.min(t, 1) + 0.6 * t), a = s.a + spin, R = Math.max(P.R + r * 0.3, s.r), [x, y] = at(P.X + R * Math.cos(a), P.Y + R * Math.sin(a)); ctx.beginPath(); ctx.arc(x, y, r * z, 0, 7); ctx.fillStyle = `rgba(236,236,240,${0.24 * s.k * Math.max(0, 1 - t / 7)})`; ctx.fill(); } if (S.length) this.app.editor.dirty = true; void q;
   }
-  /** Its orbit, once there is more to see than the rocket. */
-  path(ctx, w, e, at) {
-    const o = w.orbit(e), P = e.main; if (!o || e.phase === 'pad' || !(o.p > 0)) return; ctx.beginPath(); let on = false; const lim = o.e >= 1 ? Math.acos(-1 / o.e) * 0.98 : Math.PI; for (let i = 0; i <= 240; i++) { const f = -lim + (i / 240) * 2 * lim, r = o.p / (1 + o.e * Math.cos(f)); if (r < P.R * 0.999 || r > P.soi * 1.5) { on = false; continue; } const p = at(P.X + r * Math.cos(f + o.w), P.Y + r * Math.sin(f + o.w)); if (on) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); on = true; } ctx.strokeStyle = '#4aa8ff'; ctx.lineWidth = 1.8; ctx.setLineDash([7, 5]); ctx.stroke(); ctx.setLineDash([]);
-    for (const [f, t] of [[0, o.near], [Math.PI, o.far]]) if (t < Infinity && t > P.R && t < P.soi * 1.5) { const [x, y] = at(P.X + t * Math.cos(f + o.w), P.Y + t * Math.sin(f + o.w)); ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fillStyle = '#4aa8ff'; ctx.fill(); this.label(ctx, fmtQ((t - P.R) / 1000, 'km'), x, y - 14); }
-  }
   /** An empty side booster by itself. */
   empty(ctx, s, col, px) { const d = s.d, l = s.len - 1.6 * d; ctx.lineWidth = 1.2 * px; ctx.strokeStyle = '#5c6066'; ctx.beginPath(); ctx.rect(-d / 2, 0.8 * d, d, l); ctx.fillStyle = '#d5d8dd'; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-d / 2, 0.8 * d + l); ctx.lineTo(0, 0.8 * d + l + d * 1.1); ctx.lineTo(d / 2, 0.8 * d + l); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-d * 0.14, 0.9 * d); ctx.lineTo(-d * 0.4, 0); ctx.lineTo(d * 0.4, 0); ctx.lineTo(d * 0.14, 0.9 * d); ctx.fillStyle = '#3a3d42'; ctx.fill(); }
-  zoom(f) { const P = this.seen?.main; this.want = clamp(this.want * f, P ? this.edge(P)[0] * 0.8 : 1e-6, 60); this.app.editor.dirty = true; }
+  /** Where there is nothing to see between the craft and the bodies far away, a turn of the wheel goes much further. */
+  zoom(f) {
+    const s = this.seen, P = s?.main; f **= 1.5; if (s && P) { const h = Math.hypot(s.X - P.X, s.Y - P.Y) - P.R, H = this.app.editor.H, z = this.want, far = Math.min(Math.log10(3 / (this.size(s)[0] * z)), Math.log10((h * z) / (1.5 * H))); if (far > 0) f **= 1 + Math.min(3, 2 * far); } this.want = clamp(this.want * f, P ? this.edge(P)[0] * 0.8 : 1e-6, 60); this.app.editor.dirty = true;
+  }
 
-  /* ================= the bar ================= */
-  buildHud() {
-    const H = this.hud; if (!H) return;
-    H.innerHTML = `<div class="fh-nums"></div><canvas class="fh-dial" width="168" height="168" aria-hidden="true"></canvas>
-      <div class="fh-steer"><div class="fh-row"><button class="ibtn" data-turn="1" title="Turn left (A)" aria-label="Turn left">${ICONS.rotl}</button><button class="ibtn" data-turn="-1" title="Turn right (D)" aria-label="Turn right">${ICONS.rotate}</button></div><span class="fh-hold"></span></div>
-      <div class="fh-gas"><div class="fslider" id="fh-thr" role="slider" tabindex="0" aria-label="Throttle"><div class="fslider-fill"></div><output></output></div><div class="fh-row"><button class="pill-btn quiet" data-act="cut" title="Cut the engine (X)">Off</button><button class="pill-btn quiet" data-act="full" title="Full throttle (Z)">Full</button></div></div>
-      <div class="fh-stages"></div><div class="fh-main"><button class="pill-btn fh-stage" data-act="stage" title="Next stage (Space)"></button><button class="pill-btn quiet" data-act="over"></button><span class="fh-watch" title="What the view goes along with ([ and ])"></span><button class="pill-btn quiet" data-act="map" title="Between the flight and the map (M)"></button></div>`;
-    const $h = (s) => H.querySelector(s); this.dial = $h('.fh-dial'); this.nums = $h('.fh-nums'); this.stages = $h('.fh-stages');
-    for (const b of H.querySelectorAll('[data-turn]')) { const go = (v) => { const e = this.el; if (e) e.turnTo = v; }; b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); try { b.setPointerCapture(ev.pointerId); } catch { /* ignore */ } go(+b.dataset.turn); }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, () => go(0)); }
-    for (const b of H.querySelectorAll('[data-act]')) b.onclick = () => this.act(b.dataset.act);
-    this.thr = this.app.slider($h('#fh-thr'), { get: () => this.el?.veh.thr || 0, set: (t) => this.gas(t), text: () => `${Math.round((this.el?.veh.thr || 0) * 100)}%`, end: () => {} }) || $h('#fh-thr'); this.thrEl = $h('#fh-thr'); this.thrOut = $h('#fh-thr output');
-  }
-  /** What the ways to point are called (a dropdown). */
-  names() { const host = this.hud?.querySelector('.fh-hold'), e = this.el; if (!host || !e) return; const L = { '': 'Points freely', f: 'Points forward', b: 'Points backward', u: 'Points up', l: 'Points level' }; if (host.firstChild && this.held === e.hold) return; this.held = e.hold; host.replaceChildren(this.app.dropdown(Object.entries(L).map(([value, label]) => ({ value, label })), e.hold, (v) => { const q = this.el; if (q) { q.hold = v; this.held = v; } })); }
-  /** The rocket and what has dropped off it: which one to go along with. */
-  choose() {
-    const host = this.hud.querySelector('.fh-watch'), L = this.on ? this.pieces() : [], key = L.length > 1 ? L.map((o) => o.id).join() : ''; if (this.choice !== key) { this.choice = key; host.replaceChildren(...(key ? [this.app.dropdown(L.map((o) => ({ value: o.id, label: this.called(o) })), this.seen.id, (v) => this.look(v))] : [])); this.shownPiece = this.seen?.id; }
-    else if (key && this.shownPiece !== this.seen.id) { this.shownPiece = this.seen.id; host.firstChild.setValue(this.seen.id); }
-  }
+  /* ================= steering (the instruments: js/flightdeck.js) ================= */
   called(o) { return o.id === this.id ? 'The rocket' : o.of?.side ? (o.of.side > 0 ? `Side boosters, stage ${o.of.n}: left` : `Side boosters, stage ${o.of.n}: right`) : `Stage ${o.of?.n || 1}`; }
-  gas(t) { const e = this.el; if (!e || !this.mine) return; e.veh.thr = clamp(t, 0, 1); this.app.world.ahead = null; this.app.editor.dirty = true; }
+  gas(t) { const e = this.el; if (!e?.veh || !this.mine) return; e.veh.thr = clamp(t, 0, 1); this.app.world.ahead = null; this.app.editor.dirty = true; }
+  /** The engines are felt: a light trembling, most of it low in the air and just as they light. */
+  shaking(e, q) {
+    if (!e.veh || !(e.F > 0) || !this.app.running || reducedMotion.value || this.app.rateNow() > 20) { this.lit = 0; return [0, 0]; } const t = performance.now(); this.lit ||= t; const a = Math.min(4, (0.5 + 1.6 * Math.sqrt(q.pr) + 2.5 * Math.exp((this.lit - t) / 500)) * Math.min(1, this.z / 2) * (0.5 + 0.5 * (e.veh.thr || 0))); return [a * Math.sin(t / 17) * Math.sin(t / 97), a * Math.sin(t / 13 + 1) * Math.cos(t / 83)];
+  }
+  /** Drawn on the rocket, in metres: the cloud around it as it reaches the speed of sound, and the little jets that turn it where there is no air. */
+  effects(ctx, o, v, l, z) {
+    const s = o.see; if (!s || o.phase === 'pad' || o.down) return; const d = Rocketry.widest(v), m = Math.exp(-(((s.gv - 345) / 45) ** 2)) * Math.min(1, s.pr * 2.2);
+    if (m > 0.05) { const y = l * 0.72, w = d * 2.6, g = ctx.createLinearGradient(0, y + d, 0, y - d * 3); g.addColorStop(0, `rgba(255,255,255,${0.75 * m})`); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.beginPath(); ctx.moveTo(-d * 0.5, y + d); ctx.quadraticCurveTo(-w * 0.6, y, -w, y - d * 3); ctx.quadraticCurveTo(0, y - d * 1.6, w, y - d * 3); ctx.quadraticCurveTo(w * 0.6, y, d * 0.5, y + d); ctx.closePath(); ctx.fillStyle = g; ctx.fill(); }
+    if (s.pr < 0.01 && Math.abs(o.w) > 0.004 && this.app.running) { const push = o.turnTo || -Math.sign(o.w) * (Math.sin(performance.now() / 90) > 0.4 ? 1 : 0); if (push) for (const [y, k] of [[l * 0.9, 1], [l * 0.1, -1]]) { const x = k * push * d * 0.5, r = Math.sign(x); ctx.beginPath(); ctx.moveTo(x, y + 0.1); ctx.lineTo(x + r * d * 0.9, y + d * 0.28); ctx.lineTo(x + r * d * 0.9, y - d * 0.28); ctx.closePath(); ctx.fillStyle = 'rgba(235,242,255,0.7)'; ctx.fill(); } }
+    void z;
+  }
+  /** A probe: its body, two wings of solar cells, a dish and an engine. */
+  probe(ctx, col, px, on, y0) {
+    ctx.save(); ctx.translate(0, y0); ctx.lineWidth = 1.2 * px; ctx.strokeStyle = '#5c6066'; const box = (x, y, w, h, f) => { ctx.beginPath(); ctx.rect(x, y, w, h); ctx.fillStyle = f; ctx.fill(); ctx.stroke(); };
+    if (on) { const g = ctx.createLinearGradient(0, 0, 0, -7); g.addColorStop(0, 'rgba(255,245,210,0.95)'); g.addColorStop(1, 'rgba(255,130,30,0)'); ctx.beginPath(); ctx.moveTo(-0.5, 0); ctx.quadraticCurveTo(-1.1, -3, 0, -7); ctx.quadraticCurveTo(1.1, -3, 0.5, 0); ctx.fillStyle = g; ctx.fill(); }
+    ctx.beginPath(); ctx.moveTo(-0.25, 1.2); ctx.lineTo(-0.6, 0); ctx.lineTo(0.6, 0); ctx.lineTo(0.25, 1.2); ctx.closePath(); ctx.fillStyle = '#3a3d42'; ctx.fill(); ctx.stroke();
+    for (const s of [-1, 1]) { box(s > 0 ? 1.2 : -2.2, 3.1, 1, 0.25, '#8b8f96'); for (let i = 0; i < 3; i++) { const x = s > 0 ? 2.2 + i * 2.45 : -4.55 - i * 2.45; box(x, 2.1, 2.35, 2.3, '#1d4f9e'); ctx.beginPath(); for (const k of [0.33, 0.67]) { ctx.moveTo(x + 2.35 * k, 2.1); ctx.lineTo(x + 2.35 * k, 4.4); } ctx.moveTo(x, 3.25); ctx.lineTo(x + 2.35, 3.25); ctx.strokeStyle = 'rgba(170,205,255,0.6)'; ctx.stroke(); ctx.strokeStyle = '#5c6066'; } }
+    box(-1.2, 1.2, 2.4, 4, '#e9ebee'); box(-1.2, 2.2, 2.4, 1.1, '#e0b64a'); box(-1.2, 4.5, 2.4, 0.4, col); ctx.beginPath(); ctx.moveTo(0, 5.2); ctx.lineTo(0, 6.1); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-1.5, 6.9); ctx.quadraticCurveTo(0, 5.1, 1.5, 6.9); ctx.closePath(); ctx.fillStyle = '#f4f5f7'; ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  /** What stands around the place it starts from. */
+  base(ctx, e, P, spin, at, z) {
+    if (z < 0.03) return; const R = P.R, a0 = e.site.a + spin, earth = P.rho > 0.5, put = (m) => { const a = a0 - m / R; return at(P.X + R * Math.cos(a), P.Y + R * Math.sin(a)); }, box = (m, w, h, f, up = 0) => { const [x, y] = put(m); if (x < -400 || x > innerWidth + 400) return null; ctx.fillStyle = f; ctx.fillRect(x - (w / 2) * z, y - (h + up) * z, w * z, h * z); return [x, y]; };
+    if (!earth) { for (const [m, r] of [[-95, 11], [-70, 7], [110, 9]]) { const [x, y] = put(m); ctx.beginPath(); ctx.arc(x, y, r * z, Math.PI, 0); ctx.fillStyle = '#d9dce1'; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1; ctx.stroke(); ctx.fillStyle = '#5a6068'; ctx.fillRect(x - 1.5 * z, y - 3.5 * z, 3 * z, 3.5 * z); } return; }
+    box(-330, 120, 105, '#cfd3d9'); box(-330, 26, 92, '#8b929b'); box(-330, 120, 5, '#a9afb7', 105); box(-420, 60, 34, '#bcc2c9'); box(-245, 34, 18, '#dfe2e6'); box(-245, 34, 3, '#3d6fae', 12); box(-130, 200, 1.4, '#9a9ca0');
+    for (const m of [120, 152]) { const [x, y] = put(m); ctx.beginPath(); ctx.arc(x, y - 13 * z, 10 * z, 0, 7); ctx.fillStyle = '#eceef1'; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1; ctx.stroke(); ctx.fillStyle = '#7b8088'; ctx.fillRect(x - 7 * z, y - 4.500 * z, 1.500 * z, 4.500 * z); ctx.fillRect(x + 5.500 * z, y - 4.500 * z, 1.500 * z, 4.500 * z); }
+    const t = box(215, 2.5, 38, '#9ba1a9'); if (t) { ctx.beginPath(); ctx.ellipse(t[0], t[1] - 43 * z, 10 * z, 7 * z, 0, 0, 7); ctx.fillStyle = '#e3e6ea'; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1; ctx.stroke(); }
+  }
   act(a) {
     const app = this.app, w = app.world, e = this.el; if (!e) return;
     if (a === 'map') { this.fade(); if (this.on) this.close(); else this.open(this.id); return; }
+    if (!e.veh) return;
     if (a === 'over') { const c = app.scene.components.find((o) => o.id === this.id), to = c.props.pilot === 'hand' ? (e.phase === 'pad' && !e.landed ? 'orbit' : 'land') : 'hand'; c.props.pilot = to; app.commit(); const q = this.el; if (q) { q.burn = null; q.hold = 'f'; if (to === 'hand') { if (q.phase === 'up' || q.phase === 'orbit') q.phase = 'fly'; } else if (to === 'land') { q.phase = q.phase === 'pad' ? 'pad' : 'fly'; q.braking = false; } } this.names(); this.update(true); return; }
     if (!this.mine) { app.toast('It flies by itself. Take over first', 'Take over', () => this.act('over'), 4000); return; }
     if (a === 'cut') this.gas(0); else if (a === 'full') this.gas(1); else if (a === 'stage') { w.stage(e); if (!app.running) app.setRunning(true); } this.update(true); app.editor.dirty = true;
   }
   /** Keys while flying, as in other rocket games. Returns true when one was meant for the rocket. */
   key(ev, down) {
-    if (!this.el || !(this.on || !this.hud.hidden) || this.app.sheetOpen() || ev.ctrlKey || ev.metaKey || ev.altKey) return false; const c = ev.code, e = this.el;
+    if (!this.el || !this.live || this.app.sheetOpen() || ev.ctrlKey || ev.metaKey || ev.altKey) return false; const c = ev.code, e = this.el;
     if (c === 'KeyM' && this.on !== undefined) { if (down && !ev.repeat) this.act('map'); return true; }
+    if (c === 'KeyJ' && this.live) { if (down && !ev.repeat) this.toggleDeck(); return true; }
     if (!this.on && !(this.mine && this.app.running)) return false;
+    if (c === 'Comma' || c === 'Period') { if (down && !ev.repeat) this.pace(c === 'Period' ? 1 : -1); return true; }
     const turn = { ArrowLeft: 1, KeyA: 1, ArrowRight: -1, KeyD: -1 }[c]; if (turn) { if (down) this.keys.add(c); else this.keys.delete(c); const l = [...this.keys].map((k) => ({ ArrowLeft: 1, KeyA: 1, ArrowRight: -1, KeyD: -1 }[k])); if (this.mine) e.turnTo = l.length ? l[l.length - 1] : 0; return true; }
     if (c === 'Space' && (this.mine || this.on)) { if (down && !ev.repeat) { if (this.mine) this.act('stage'); else this.app.runPressed(); } return true; }
-    if (['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown'].includes(c)) { if (down) this.gas((e.veh.thr || 0) + (c === 'KeyW' || c === 'ArrowUp' ? 0.05 : -0.05)); return true; }
+    if (['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown'].includes(c)) { if (down && e.veh) this.gas((e.veh.thr || 0) + (c === 'KeyW' || c === 'ArrowUp' ? 0.05 : -0.05)); return true; }
     if (c === 'KeyX' || c === 'KeyZ') { if (down) this.act(c === 'KeyX' ? 'cut' : 'full'); return true; }
     if (c === 'BracketRight' || c === 'BracketLeft') { if (down && !ev.repeat) this.other(c === 'BracketRight' ? 1 : -1); return true; }
     if (ev.key === '+' || ev.key === '=') { if (down) this.zoom(1.25); return true; } if (ev.key === '-') { if (down) this.zoom(0.8); return true; }
     return false;
   }
-  /** Brings the bar up to date (some eight times a second). */
-  update(force) {
-    const app = this.app; if (!this.el || this.hud.hidden || !this.el.main) { if (this.hud && !this.hud.hidden && !this.el) this.hud.hidden = true; return; } const e = this.on ? this.seen : this.el, w = app.world, q = w.sight(e), o = w.orbit(e), v = e.veh, s = Rocketry.now(v), mine = this.mine, low = q.h < 0.02 * q.P.R || e.phase === 'pad', still = e.phase === 'pad' || !!e.down; void force;
-    const km_ = (m) => (m === Infinity ? '∞' : Math.abs(m) < 1e4 ? fmtQ(Math.round(m), 'm') : fmtQ(m / 1000, 'km', 4)), ms = (x) => (Math.abs(x) < 1000 ? fmtQ(+x.toFixed(Math.abs(x) < 10 ? 1 : 0), 'm/s') : fmtQ(x / 1000, 'km/s'));
-    const rows = [['Height', km_(Math.max(0, q.h))], [low ? 'Speed over ground' : 'Speed in orbit', ms(low ? q.gv : Math.hypot(q.vx, q.vy))], ['Climbs with', ms(still ? 0 : q.vr)], ['Highest', still ? '—' : km_(o.far - q.P.R)], ['Lowest', still ? '—' : o.near < q.P.R ? 'in the ground' : km_(o.near - q.P.R)], ['Feels', `${((still ? q.g : e.felt || 0) / 9.80665).toFixed(1)} g`]];
-    if (this.nums.childElementCount !== rows.length) this.nums.innerHTML = rows.map(() => '<div><span></span><b></b></div>').join(''); rows.forEach(([a, b], i) => { const d = this.nums.children[i]; if (d.firstChild.textContent !== a && d.dataset.k !== a) { d.firstChild.textContent = a; d.dataset.k = a; } if (d.lastChild.dataset.v !== b) { d.lastChild.textContent = b; d.lastChild.dataset.v = b; } });
-    const sc = app.settings.scope ? document.getElementById('scope')?.getBoundingClientRect() : null; this.hud.style.bottom = `${sc && sc.top < innerHeight && sc.width ? Math.round(innerHeight - sc.top + 10) : 12}px`; document.documentElement.style.setProperty('--flight-b', `${Math.round(innerHeight - this.hud.getBoundingClientRect().top + 10)}px`); this.choose();
-    this.nums.classList.toggle('hot', (e.hot || 0) > 1); this.hud.classList.toggle('auto', !mine);
-    this.thrEl.style.setProperty('--t', v.thr || 0); this.thrOut.textContent = `${Math.round((v.thr || 0) * 100)}%`;
-    const st = v.st.slice(v.i).map((x, k) => ({ f: x.cap ? x.fuel / x.cap : null, b: x.boost ? x.boost.fuel / x.boost.cap : null, n: v.i + k + 1 })).reverse(), key = st.map((x) => `${x.n}${x.f === null ? '-' : Math.round(x.f * 40)}${x.b === null ? '' : 'b' + Math.round(x.b * 40)}`).join(); if (this.stKey !== key) { this.stKey = key; this.stages.innerHTML = st.map((x) => `<div class="fh-st${x.n === v.i + 1 ? ' on' : ''}"><i>${x.n}</i><span style="--f:${x.f ?? 0}" class="${x.f === null ? 'none' : ''}"></span>${x.b !== null ? `<span style="--f:${x.b}" class="b"></span>` : ''}</div>`).join(''); }
-    const next = e !== this.el ? '—' : e.down ? 'Lost' : !s ? '—' : !s.lit && s.Fv > 0 ? (e.phase === 'pad' ? 'Launch' : 'Light the engine') : s.boost ? 'Drop the boosters' : v.i < v.st.length - 1 ? 'Separate the stage' : s.chute && !v.armed ? 'Parachute' : v.armed && !v.open ? 'Parachute is ready' : '—', B = this.hud.querySelector('.fh-stage'); if (B.dataset.k !== next) { B.dataset.k = next; B.textContent = next; } B.disabled = ['Lost', '—', 'Parachute is ready'].includes(next);
-    const O = this.hud.querySelector('[data-act="over"]'), t = mine ? (e.phase === 'pad' && !e.landed ? 'Let it fly itself' : 'Let it land itself') : 'Take over'; O.disabled = !!this.el.down; if (O.dataset.k !== t) { O.dataset.k = t; O.textContent = t; } const M_ = this.hud.querySelector('[data-act="map"]'), m = this.on ? 'Map' : 'Flight'; if (M_.dataset.k !== m) { M_.dataset.k = m; M_.textContent = m; } if (this.held !== e.hold) this.names(); this.drawDial(e, q);
-  }
-  /** Which way it points, against up, and where it goes (green). */
-  drawDial(e, q) {
-    const c = this.dial.getContext('2d'), R = 84, dark = document.documentElement.dataset.theme === 'dark', up = Math.atan2(q.uy, q.ux); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 168, 168); c.translate(R, R); c.beginPath(); c.arc(0, 0, 78, 0, 7); c.fillStyle = dark ? '#2b2f3a' : '#dfe9f6'; c.fill(); c.save(); c.clip(); c.fillStyle = dark ? '#4a3b2c' : '#d8c4a6'; c.fillRect(-R, 0, 2 * R, R); c.restore(); c.strokeStyle = dark ? '#555' : '#9aa3ad'; c.lineWidth = 2; for (let i = 0; i < 24; i++) { const a = (i * Math.PI) / 12, l = i % 6 ? 6 : 12; c.beginPath(); c.moveTo(78 * Math.cos(a), 78 * Math.sin(a)); c.lineTo((78 - l) * Math.cos(a), (78 - l) * Math.sin(a)); c.stroke(); }
-    const mark = (a, col, back) => { const z = up - a + 0, x = Math.sin(z) * 62, y = -Math.cos(z) * 62; c.beginPath(); c.arc(x, y, 8, 0, 7); c.strokeStyle = col; c.lineWidth = 3; c.stroke(); if (back) { c.beginPath(); c.moveTo(x - 5, y - 5); c.lineTo(x + 5, y + 5); c.moveTo(x + 5, y - 5); c.lineTo(x - 5, y + 5); c.stroke(); } }; const low = q.h < 0.02 * q.P.R, gx = low ? q.gx : q.vx, gy = low ? q.gy : q.vy; if (Math.hypot(gx, gy) > 1) { const a = Math.atan2(gy, gx); mark(a, '#30b553'); mark(a + Math.PI, '#30b553', true); }
-    c.rotate(up - (e.shown ?? e.th)); c.beginPath(); c.moveTo(0, -46); c.quadraticCurveTo(13, -26, 11, 30); c.lineTo(-11, 30); c.quadraticCurveTo(-13, -26, 0, -46); c.fillStyle = '#ffffff'; c.fill(); c.strokeStyle = '#0a84ff'; c.lineWidth = 3.5; c.stroke(); if (e.veh.thr > 0 && e.F) { c.beginPath(); c.moveTo(-8, 32); c.lineTo(0, 32 + 26 * e.veh.thr); c.lineTo(8, 32); c.fillStyle = '#ff9f0a'; c.fill(); }
-  }
-
   /* ================= the workshop ================= */
   buildShop() {
     const S = document.getElementById('workshop'); if (!S) return; this.cv = S.querySelector('canvas'); this.sel = -1; const list = S.querySelector('#ws-parts'); list.innerHTML = '';
