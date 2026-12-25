@@ -2,7 +2,7 @@
 
 Build mechanisms and watch them move, in the browser: bars, wheels, gears, springs, dampers, ropes and motors, with
 graphs of anything they do; pour water and sand on them, or work out the loads in a beam. Or set up an optical bench: lasers,
-lenses, prisms, crystals, interferometers, solutions and a microscope. Send spacecraft to the Moon, run engines round their cycles, or see the
+lenses, prisms, crystals, interferometers, solutions and a microscope. Build rockets and fly them to the Moon, run engines round their cycles, or see the
 fields of magnets, coils and antennas. [Website](https://citromoseper.github.io/Physics-Lab-site/). A sibling of [Whiteboard](https://github.com/CITROMOSEPER/Whiteboard) and
 [Circuit Lab](https://github.com/CITROMOSEPER/Circuit-Lab), in the same look. No build step and nothing to install:
 plain scripts, so it opens straight from disk and can be served as it is.
