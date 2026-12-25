@@ -141,7 +141,7 @@
 
     /* ----- a rocket (js/rocket.js): e.X, e.Y is the middle of its weight, e.th the way its drawing's "up" points, e.w how fast it turns ----- */
     /** Any craft by its id: a rocket of the scene, or a piece that flies by itself. One that has docked: the one it is part of now. */
-    one(id) { let e = this.els.get(id) || this.shedding.find((o) => o.id === id); for (let i = 0; e?.docked && i < 9; i++) e = this.els.get(e.docked) || this.shedding.find((o) => o.id === e.docked); return e && !e.gone ? e : null; }
+    one(id) { let e = this.els.get(id) || this.shedding.find((o) => o.id === id) || this.small.find((o) => o.c.name === id); for (let i = 0; e?.docked && i < 9; i++) e = this.els.get(e.docked) || this.shedding.find((o) => o.id === e.docked); return e && !e.gone ? e : null; }
     get cheats() { const s = this.settings; return { fuel: !!s.cFuel, air: !!s.cAir, heat: !!s.cHeat, hard: !!s.cHard }; }
     /** From the drawing to the world, from the middle of its weight. */
     arm(e, x, y) { const c = Math.sin(e.th), s = -Math.cos(e.th), dx = x - e.veh.cx, dy = y - e.veh.cy; return [c * dx - s * dy, s * dx + c * dy]; }
@@ -532,7 +532,7 @@
         }
       }
       for (const e of [...this.small]) {
-        if (e.gone || e.down || e.phase === 'pad') { const D = e.down; if (e.phase === 'pad' && !e.gone) this.stand(e); else if (D) { const o = D.on.into || D.on, w = this.turnRate(D.on), a = D.a + w * (this.t - D.t); e.X = o.X + D.on.R * Math.cos(a); e.Y = o.Y + D.on.R * Math.sin(a); e.VX = o.VX - w * (e.Y - o.Y); e.VY = o.VY + w * (e.X - o.X); } continue; }
+        if (e.gone || e.down || e.phase === 'pad') { const D = e.down; if (e.phase === 'pad' && !e.gone) this.stand(e); else if (D) { const o = D.on.into || D.on, w = this.turnRate(D.on), a = D.a + w * (this.t - D.t), R = D.r || D.on.R; e.X = o.X + R * Math.cos(a); e.Y = o.Y + R * Math.sin(a); e.VX = o.VX - w * (e.Y - o.Y); e.VY = o.VY + w * (e.X - o.X); } continue; }
         for (const b of this.big) { if (b.gone) continue; const d = Math.hypot(e.X - b.X, e.Y - b.Y); if (e.veh && b.c.type !== 'star' && b.c.type !== 'hole') { if (d < b.R + e.veh.R + 0.1) { this.touch(e, b, dt); if (e.gone || e.down) break; } continue; } if (d < b.R * (1 - 1e-9)) {
           e.hit = Math.hypot(e.VX - b.VX, e.VY - b.VY); e.down = { on: b, a: Math.atan2(e.Y - b.Y, e.X - b.X), t: this.t }; e.burn = null; e.phase = e.phase && 'down';
           if (e.c.type !== 'comet') { this.wrong(b.c.type === 'hole' ? `${e.c.name}: it fell into the black hole` : `${e.c.name}: it hit ${this.said(b.c)} at ${fmtQ(e.hit / 1000, 'km/s')}`, e); this.news = true; }
@@ -543,7 +543,7 @@
     }
     /** A rocket (or a piece of one) is lost. */
     lose(e, how, b = e.main, v = 0) {
-      e.boom = { a: Math.atan2(e.Y - b.Y, e.X - b.X), r: Math.max(b.R, Math.hypot(e.X - b.X, e.Y - b.Y) - (how === 'crash' ? e.low || 0 : 0)), t: this.t, on: b, at: performance.now(), how, v, d: e.veh ? Math.max(1, Math.min(Rocketry.widest(e.veh), 14)) : 2, l: e.veh ? Rocketry.length(e.veh) : 4 }; e.hit = v; e.down = { on: b, a: Math.atan2(e.Y - b.Y, e.X - b.X), t: this.t }; e.phase = 'down'; e.burn = null; if (e.veh) e.veh.thr = 0; this.told(e, how); this.h = 0; if (e.c.type !== 'rocket') { e.gone = how === 'burn'; return; }
+      e.boom = { a: Math.atan2(e.Y - b.Y, e.X - b.X), r: Math.max(b.R, Math.hypot(e.X - b.X, e.Y - b.Y) - (how === 'crash' ? e.low || 0 : 0)), t: this.t, on: b, at: performance.now(), how, v, d: e.veh ? Math.max(1, Math.min(Rocketry.widest(e.veh), 14)) : 2, l: e.veh ? Rocketry.length(e.veh) : 4 }; e.hit = v; e.down = { on: b, a: Math.atan2(e.Y - b.Y, e.X - b.X), t: this.t, r: e.boom.r }; e.phase = 'down'; e.burn = null; if (e.veh) e.veh.thr = 0; this.told(e, how); this.h = 0; if (e.c.type !== 'rocket') { e.gone = how === 'burn'; return; }
       this.wrong(how === 'burn' ? `${e.c.name}: it burned up in the air` : `${e.c.name}: it hit ${this.said(b.c)} at ${v < 1000 ? fmtQ(v, 'm/s') : fmtQ(v / 1000, 'km/s')}`, e); this.news = true;
     }
     said(c) { const n = bodyName(c); return WB.l10n ? WB.l10n.t(n) : n; }
@@ -868,7 +868,7 @@
   const PILOT = { orbit: 'Flies itself into orbit', land: 'Comes down and lands', dock: 'Flies to another craft and docks', hand: 'You fly it' }, hand = (p) => p.pilot === 'hand', up = (p) => RISES(p) && p.start === 'ground';
   small({ type: 'rocket', cat: CATS[1], name: 'Rocket', prefix: 'R', desc: 'Built from parts, with stages that separate. It flies itself into orbit, or you fly it', props: [
     { key: 'which', label: 'Design', type: 'select', options: [...Object.keys(Rocketry.PRESETS), 'own'], names: { ...Object.fromEntries(Object.entries(Rocketry.PRESETS).map(([k, v]) => [k, v[0]])), own: 'Your own' }, def: 'two' }, { key: 'design', type: 'multiline', def: Rocketry.PRESETS.two[1], hidden: true, label: 'Its parts, from the top down' },
-    { key: 'pilot', label: 'Pilot', type: 'select', options: ['orbit', 'hand', 'land', 'dock'], names: PILOT, def: 'orbit' }, { key: 'h', label: 'Orbit at', unit: 'km', def: 250, min: 5, max: 2e6, when: up }, { key: 'wait', label: 'Starts after', unit: 'min', def: 0, min: 0, max: 1e7, when: up }, { key: 'target', type: 'text', def: '', hidden: true, label: 'Its target' }, { key: 'self', label: 'Drops empty stages by itself', type: 'bool', def: true, when: hand },
+    { key: 'pilot', label: 'Pilot', type: 'select', options: ['orbit', 'hand', 'land', 'dock'], names: PILOT, def: 'orbit' }, { key: 'h', label: 'Orbit at', unit: 'km', def: 250, min: 5, max: 2e6, when: up }, { key: 'wait', label: 'Starts after', unit: 'min', def: 0, min: 0, max: 1e7, when: up }, { key: 'target', type: 'multiline', def: '', hidden: true, label: 'Its target' }, { key: 'self', label: 'Drops empty stages by itself', type: 'bool', def: true, when: hand },
     ...START('ground').map((p) => (p.key === 'start' ? { ...p, options: ['ground', 'orbit', 'speed'], names: { ...p.names, ground: 'On the ground' }, tip: 'On the ground of the nearest body, or already up there' } : p.key === 'dir' ? { ...p, when: (q) => q.start !== 'speed' } : p)),
     { key: 'plan', def: '', type: 'multiline', hidden: true, label: 'Burns once in orbit', tip: 'WHEN [VALUE] WAY [km/s]; …' }, { key: 'color', label: 'Color', type: 'color', def: 'Orange' }],
     measures: [...HIGH, { key: 'm', label: 'Mass', unit: 't', get: (e, w) => w.massOf(e) / 1000 }, { key: 'fuel', label: 'Fuel in this stage', unit: '%', get: (e) => { const v = e.veh, L = v?.tanks.filter((g) => v.parts.some((p) => p.on && p.feed?.includes(g.i))) || [], T = L.length ? L : v?.tanks || [], c = T.reduce((s, g) => s + g.cap, 0); return c ? (100 * T.reduce((s, g) => s + g.fuel, 0)) / c : NaN; } }, { key: 'g', label: 'Felt acceleration', unit: 'm/s²', get: (e) => (e.phase === 'pad' && e.main ? e.main.mu / e.main.R ** 2 : e.felt || 0) }, { key: 'q', label: 'Air pressure on its nose', unit: 'Pa', get: (e) => e.q || 0 }],

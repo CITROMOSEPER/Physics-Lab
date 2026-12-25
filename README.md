@@ -44,12 +44,14 @@ plain scripts, so it opens straight from disk and can be served as it is.
   - *Gravity between everything*: the Sun, the planets and moons with their real sizes, masses and turning, black holes, and rings of thousands of grains.
   - *Spacecraft* with planned burns (after a time, at the nearest or farthest point, at a height, when a planet is far enough ahead), and the way ahead
     drawn while you plan. Transfers are worked out for you; while it flies, you can steer.
-  - *Rockets* put together in a workshop from tanks, a dozen engines, separators, boosters, capsules, probes, payloads, fairings, adapters, fins, jets, parachutes, heat
-    shields and landing legs: dragged onto the rocket, pulled to size, with what each stage can do. The building beside the launch pad leads there.
-    They fly themselves into orbit, to the Moon or down to a landing, or you fly them: turn, throttle, separate the stages, from beside the rocket or on the map.
-    Dropped stages fall, burn up or land again, and each can be watched. Zooming far out ends on the map, zooming in at a rocket or a
-    spacecraft beside it. The instruments (a ball with the horizon, throttle, ways to point, stages, highest and lowest point) can be hidden (J), time runs faster on
-    a press, and a landing or a crash ends with a report.
+  - *Rockets* put together in a workshop: tanks, a dozen engines (an ion engine too), solid boosters, stage and side separators, capsules, control modules, heat shields, nose
+    cones, fairings, fins, landing legs, wheels, lattices, docking ports, steering jets, solar panels, parachutes. Every part goes anywhere, in any size; edges that meet hold.
+    What doesn't touch is a rocket of its own. The stages can be put in any order, with a suggestion and warnings.
+  - *Flown* by themselves into orbit, to the Moon, down to a landing or to another craft, or by you, from beside the rocket or on the map: throttle, turning, steering jets, stages, or
+    a click on a part. Tanks that touch share their fuel; between others it is pumped, which moves the weight. The air pushes and heats: without a heat shield one burns up.
+  - *Several at once*: they collide, break, meet and dock. A meeting is planned for you, or flown all the way, from the ground to the station.
+  - *Cheats* in the board's side panel: endless fuel, no air resistance, no heat, unbreakable.
+  - Dropped stages fall, burn up or land again, and each can be watched. The instruments can be hidden (N), time runs faster on a press, and a landing or a crash ends with a report.
   - *Follow* any body or spacecraft, and the view stays with it.
   - *Seen from anywhere*: any body stays put, and the view can turn along with another: one button changes between that and the view from outside. Lagrange points (with the landscape that makes them), horseshoes, geostationary satellites.
 - **Thermodynamics**, a kind of its own:

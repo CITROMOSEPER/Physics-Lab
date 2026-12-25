@@ -48,7 +48,7 @@ with sync_playwright() as p:
     }"""): ok(name, not wrong, wrong)
     ok("a rocket of its own design, flown by hand", page.evaluate("""() => {
       app.setScene({ components: [], settings: {} }); const r = { actions: [{ do: 'scene', props: { unit: 1e6, rate: 10 } }, { do: 'build', parts: ['P1 planet 0,0 which=earth', 'R1 rocket 0,-6.371 which=own pilot=hand design="cone d=3.7; sat m=10 d=3.4; sep; tank d=3.7 f=93; engine kind=kerovac; sep; tank d=3.7 f=396; engine kind=kero n=9; fins"'] }] };
-      const wrong = app.novaCheck(r); app.novaAct(r.actions); const e = app.world.els?.get(app.scene.components.find((c) => c.type === 'rocket')?.id); return !wrong.length && e?.veh.st.length === 3 && e.phase === 'pad' && e.p.pilot === 'hand'; }"""))
+      const wrong = app.novaCheck(r); app.novaAct(r.actions); const e = app.world.els?.get(app.scene.components.find((c) => c.type === 'rocket')?.id); return !wrong.length && e?.veh.stages.length === 3 && e.phase === 'pad' && e.p.pilot === 'hand'; }"""))
     page.evaluate("() => { app.setScene({ components: [], settings: {} }); WB.ai.set({ provider: 'gemini' }); WB.ai.setKey('gemini', 'not-a-key'); app.openNova(); }")
     answers[:] = [{"reply": "Here it is.", "actions": [{"do": "build", "parts": WRONG}]}, {"reply": "Here it is.", "actions": [{"do": "build", "parts": BUILD}, {"do": "run"}]}]
     page.fill("#nv-input", ASK); page.press("#nv-input", "Enter"); page.wait_for_function("() => !app.novaBusy")

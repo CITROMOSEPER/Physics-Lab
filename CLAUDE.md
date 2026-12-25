@@ -61,8 +61,9 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
 - After a change run `python tests/run.py space` (or `thermo`, `fields`) and `examples-space` (…): every formula there comes from a textbook or a well-known number.
   A new effect gets a check there. What each is worked out with, and its limits, is in `docs/space-heat-fields.md`: keep it in step.
 - Space is SI inside, y up, seen from above the orbits; a spacecraft's burns are one text (`readPlan`), as in the file and for Nova.
-- Rockets: a design is one text, its parts from the top down (`Rocketry.read` in `js/rocket.js`, which only takes what it knows, within limits), as in the file, the workshop and for
-  Nova. `js/space.js` flies them, `js/flight.js` shows them (and spacecraft) from beside and passes on the controls, `js/flightdeck.js` has the instruments, `js/workshop.js` the workshop (all three are one class, `Flight`:
+- Rockets: a design is one text (`v2; KIND x y …`, described at the top of `js/rocket.js`; `Rocketry.read` only takes what it knows, within limits), as in the file, the workshop and for Nova.
+  Older ones, a stack from the top down, are read too and must stay so. What isn't joined on a drawing is a craft of its own (`crafts`); a craft's parts, joints, tanks and stages change in
+  flight only through `change` in `js/space.js`, which casts what comes off as another craft. `js/space.js` flies them, `js/flight.js` shows them (and spacecraft) from beside and passes on the controls, `js/flightdeck.js` has the instruments, `js/workshop.js` the workshop (all three are one class, `Flight`:
   a name used in one is taken in the others). After a change of an engine, a part or the guidance, every preset must still reach its orbit
   or land (`tests/space.js`), and “Launch, then to the Moon” its Moon: its plan's angle and speed depend on the rocket.
 - What lies on a planet's ground or hangs in its air (smoke, wrecks, pads) is kept as an angle on the planet that turns (`turnRate`), never as a place: the ground moves at 465 m/s.

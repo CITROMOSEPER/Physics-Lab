@@ -1184,7 +1184,7 @@ class App {
   /** An example scene, its notes and name in the interface's language (they are the app's words). */
   exampleData(ex) {
     const d = ex.build(), t = (s) => (WB.l10n ? WB.l10n.t(s) : s);
-    for (const c of d.components || []) if (c.type === 'text' && typeof c.props?.text === 'string') c.props.text = t(c.props.text);
+    for (const c of d.components || []) { if (c.type === 'text' && typeof c.props?.text === 'string') c.props.text = t(c.props.text); if (c.name === 'Station') c.name = t(c.name); }
     d.title = t(ex.name);
     return d;
   }
@@ -2526,7 +2526,7 @@ class App {
     if (ex.kind) { this.settings.loadKind = ex.kind; this.renderLoadBar(); }
     if (this.settings.scope !== !!this.scope.traces.length && !NARROW()) this.toggleScope(!!this.scope.traces.length);     // (the graph, for those that have something on it)
     this.setRunning(exKindOf(ex) === 'mechanics' || (!!this.world.moving && !ex.still));
-    requestAnimationFrame(() => { this.editor.fit(true); if (ex.view && this.scene.settings.follow) this.editor.centre(this.scene.settings.follow, ex.view); if (ex.flight) { this.flight.open(ex.flight, { run: ex.start !== false }); this.flight.wait = ex.watch || null; this.flight.leave = ex.leave || 0; } });
+    requestAnimationFrame(() => { this.editor.fit(true); if (ex.view && this.scene.settings.follow) this.editor.centre(this.scene.settings.follow, ex.view); if (ex.flight) { this.flight.open(ex.flight, { run: ex.start !== false }); this.flight.wait = ex.watch || null; this.flight.leave = ex.leave || 0; } this.flight.tab = ex.tab || 'path'; this.flight.update(true); });
     if (ex.flight && ex.start === false) this.setRunning(false);
     this.toast(ex.name, 'Undo', () => this.undo(), 6000);
   }

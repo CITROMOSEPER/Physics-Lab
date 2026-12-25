@@ -9,15 +9,23 @@
   (the smallest sphere of influence), and round the middle of all that lies well inside its orbit.
 - **Air** gets thinner exponentially (one scale height for each planet), so above some 100 km it is only roughly right.
 - **Rockets** are made of parts with masses, thrusts and specific impulses like those of real ones, rounded; thrust and impulse go from the ground's to the vacuum's with the air's
-  pressure. A tank's length follows from its fuel. Left to themselves they go up and over through the air, then steer so that they reach their height just as they are fast enough.
+  pressure. A tank holds what its size says; an engine made larger pushes with the square of its size. Left to themselves they go up and over through the air, then steer so that they reach their height just as they are fast enough.
 - **Time** runs at most at 2 to 30 seconds a second while a rocket goes up, burns or lands, however fast the scene is set (Slow for launches and landings).
 - **A separator's fairing** is only drawn: its weight counts as the separator's.
-- **Stages** drop off with the speed they have and go on by themselves: they fall, burn up, or, with legs and fuel kept, land.
-- **The air's resistance** depends on the width, the nose and how far the rocket points away from its way. It doesn't push sideways (no lift), and nothing breaks from bending.
-- **Heat** when coming back follows Sutton and Graves (the root of the density times the cube of the speed). A heat shield that goes first takes 25 times as much as a bare stage;
-  whatever gets more than it can take for some 8 seconds, burns up.
-- **Landing** goes well upright and below 9 m/s on legs, 14 m/s under a parachute, 7 m/s for a bare capsule and 3 m/s otherwise. The ground is smooth.
-- **Turning** is a simple hand on the wheel: a rocket turns as fast as its engine or capsule plausibly could, without fuel for it.
+- **Stages** drop off with the speed they have, a push of 1 m/s between the two, and go on by themselves: they fall, burn up, or, with legs and fuel kept, land.
+- **The air** pushes on what of the outline it meets, strip by strip across the way it flies (Newton's sine-squared law with the usual factor, larger near the speed of sound), so a
+  pointed nose helps, a flat top costs, and what flies aslant is pushed aside and turned. Fins and grid fins add their lift. It is a picture in the plane: no thin wings, no stall.
+- **Heat** when coming back follows Sutton and Graves (the root of the density over the radius, times the cube of the speed), for each part by how much of it is in the wind.
+  Each kind bears so much heat for some seconds; then it is gone, and what hung on it comes loose. Only a heat shield, and only in front, bears a return from orbit.
+- **Landing** ends when all is still and its weight lies between the points it stands on; else it tips over. The ground is smooth, with a friction of 0.75 (wheels 0.06).
+- **Turning** is worked out: engines beside the middle of the weight, the air, wheels inside capsules and control modules, and steering jets. A rocket that flies itself points where it
+  wants to, without this. The jets use no fuel, and the wheels never fill up.
+- **Tanks** that touch are one. An engine burns from the ones it is fixed to; what is pumped from one to another moves the middle of the weight. The fuel's kind is the engine's.
+- **Knocks**: each kind of part bears a landing speed (a leg 13 m/s, a tank 6). What hits harder breaks, above 45 m/s all of it. Crafts that meet push each other with a restitution of 0.12.
+- **Docking** needs two ports face to face, nearer than 0.3 m, within 15° and slower than 1.6 m/s; from 1.6 m on they draw each other a little.
+- **Meetings** are planned as a Hohmann transfer that arrives when the other one is there (both on nearly circular orbits), and then the difference of the speeds.
+- **An ion engine** is some ten thousand times stronger than real ones, and says so.
+- **Cheats** (endless fuel, no air resistance, no heat, unbreakable) belong to the board and are kept in its file.
 - **Holding a place** (L1 and the like) is a gentle control that pulls the craft back to its place between the two bodies; the push it takes can be measured. Its fuel isn't counted.
 - **The Lagrange landscape** is the pull of both bodies together with the swing of turning along (the effective potential), for a round orbit. It has no hills to rest on: things stay
   near L4 and L5 because their way bends as they move (the Coriolis force).
