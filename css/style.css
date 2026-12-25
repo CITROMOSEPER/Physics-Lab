@@ -1096,6 +1096,7 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 .rw span { display: grid; gap: 1px; flex: 1; min-width: 0; }
 .rw small { color: var(--ink-2); }
 .rw-warn, .rw small.rw-warn { color: #ff3b30; font-size: 0.75rem; }
+@media (hover: hover) { .mi.rw:hover small, .mi.rw:hover small.rw-warn { color: #fff; } .mi.rw:hover svg { stroke: #fff; } }
 #rw-set { padding: 14px; display: grid; gap: 12px; }
 #rw-track { position: relative; width: 100%; height: 34px; cursor: ew-resize; }
 #rw-track i { position: absolute; top: 5px; bottom: 5px; width: 4px; margin-inline-start: -2px; border-radius: 2px; background: #30b553; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7); pointer-events: none; }
