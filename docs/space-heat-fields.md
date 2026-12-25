@@ -10,6 +10,8 @@
 - **Air** gets thinner exponentially (one scale height for each planet), so above some 100 km it is only roughly right.
 - **Rockets** are made of parts with masses, thrusts and specific impulses like those of real ones, rounded; thrust and impulse go from the ground's to the vacuum's with the air's
   pressure. A tank's length follows from its fuel. Left to themselves they go up and over through the air, then steer so that they reach their height just as they are fast enough.
+- **Time** runs at most at 2 to 30 seconds a second while a rocket goes up, burns or lands, however fast the scene is set (Slow for launches and landings).
+- **A separator's fairing** is only drawn: its weight counts as the separator's.
 - **Stages** drop off with the speed they have and go on by themselves: they fall, burn up, or, with legs and fuel kept, land.
 - **The air's resistance** depends on the width, the nose and how far the rocket points away from its way. It doesn't push sideways (no lift), and nothing breaks from bending.
 - **Heat** when coming back follows Sutton and Graves (the root of the density times the cube of the speed). A heat shield that goes first takes 25 times as much as a bare stage;

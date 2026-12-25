@@ -72,6 +72,11 @@ const Rocketry = (() => {
       if (it.k === 'sep' && i > 0) open();
     }
     for (const s of st) if (!s.d) s.d = 1;
+    // a separator has a fairing: from the stage beneath, up around the engines of the one above, as wide as each of them there
+    st.forEach((s, j) => {
+      const u = st[j + 1], wide_ = (list) => list.find((q) => ['tank', 'sat', 'capsule', 'shield', 'cone'].includes(q.k))?.d; if (!u) return; let h = 0; for (const q of u.items) { if (q.k === 'engine') h = Math.max(h, q.at + q.len); else if (q.len > 0) break; }
+      const low = wide_([...s.items].reverse()) || wide_(u.items) || s.d, top = wide_(u.items) || low; s.fair = { h, low, top }; for (const q of s.items) if (q.k === 'sep') { q.low = low; q.top = h ? low : top; }
+    });
     return { st, i: 0, thr: 0, open: 0, armed: false };
   }
   const clone = (v) => (v ? { ...v, st: v.st.map((s) => ({ ...s, boost: s.boost && { ...s.boost } })) } : v);
@@ -120,7 +125,7 @@ const Rocketry = (() => {
       const d = it.d, y = it.at, h = it.len, sel = o.sel === it.from; ctx.lineWidth = lw; ctx.strokeStyle = LINE;
       if (it.k === 'engine') { const E = ENGINES[it.kind], w = Math.min(E[6], (d * 1.25) / Math.min(it.n, 5) * (it.n > 1 ? 1.15 : 1)); spread(it.n, d, w).forEach((x, i) => { if (o.thr > 0 && it === last[0]) flame(ctx, x, y + 0.05 * h, w, o.thr, o.pr ?? 1, lw, i); bell(ctx, x, y + h, w, h, lw); }); }
       else if (it.k === 'tank') { box(0, y, d, h, shade(ctx, d / 2, METAL, '#bfc3c9')); ctx.fillStyle = o.color; ctx.globalAlpha = 0.9; ctx.fillRect(-d / 2, y + h * 0.9, d, Math.min(h * 0.08, d * 0.25)); ctx.globalAlpha = 1; if (o.fuel) { const f = s.cap ? s.fuel / s.cap : 0; ctx.fillStyle = 'rgba(10,132,255,0.28)'; ctx.fillRect(-d / 2, y, d, h * f); } }
-      else if (it.k === 'sep') { box(0, y, d, h, DARK); }
+      else if (it.k === 'sep') { const a = (it.low || d) / 2, b = (it.top || d) / 2; ctx.beginPath(); ctx.moveTo(-a, y); ctx.lineTo(-b, y + h); ctx.lineTo(b, y + h); ctx.lineTo(a, y); ctx.closePath(); ctx.fillStyle = DARK; ctx.fill(); ctx.stroke(); }
       else if (it.k === 'shield') { ctx.beginPath(); ctx.moveTo(-d / 2, y + h); ctx.quadraticCurveTo(0, y - h * 0.9, d / 2, y + h); ctx.closePath(); ctx.fillStyle = '#5a3a26'; ctx.fill(); ctx.stroke(); }
       else if (it.k === 'capsule') { ctx.beginPath(); ctx.moveTo(-d / 2, y); ctx.lineTo(-d * 0.2, y + h); ctx.lineTo(d * 0.2, y + h); ctx.lineTo(d / 2, y); ctx.closePath(); ctx.fillStyle = shade(ctx, d / 2, '#f4f5f7', '#a9adb4'); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(0, y + h * 0.48, d * 0.09, 0, 7); ctx.fillStyle = '#17324d'; ctx.fill(); ctx.stroke(); }
       else if (it.k === 'cone') { ctx.beginPath(); ctx.moveTo(-d / 2, y); ctx.quadraticCurveTo(-d * 0.42, y + h * 0.68, 0, y + h); ctx.quadraticCurveTo(d * 0.42, y + h * 0.68, d / 2, y); ctx.closePath(); ctx.fillStyle = shade(ctx, d / 2, METAL, '#b9bdc4'); ctx.fill(); ctx.stroke(); }
@@ -132,7 +137,12 @@ const Rocketry = (() => {
     }
   }
   /** The whole of what is still together, standing on its bottom. */
-  function draw(ctx, v, o) { let y = 0; for (let j = v.i; j < v.st.length; j++) { const s = v.st[j]; ctx.save(); ctx.translate(0, y); drawStage(ctx, s, { ...o, thr: j === v.i && s.lit && usable(v, s) > 0 ? v.thr : 0, legs: o.legs && j === v.i, chute: v.open === 1 ? o.chute ?? 1 : 0 }); ctx.restore(); y += s.len; } }
+  function draw(ctx, v, o) { let y = 0; for (let j = v.i; j < v.st.length; j++) { const s = v.st[j]; ctx.save(); ctx.translate(0, y); drawStage(ctx, s, { ...o, thr: j === v.i && s.lit && usable(v, s) > 0 ? v.thr : 0, legs: o.legs && j === v.i, chute: v.open === 1 ? o.chute ?? 1 : 0 }); ctx.restore(); y += s.len; }
+    y = 0; for (let j = v.i; j < v.st.length; j++) { const s = v.st[j]; y += s.len; if (s.fair?.h > 0) fairing(ctx, s.fair, y, o); } }
+  /** The see-through skirt around the engines above a separator. */
+  function fairing(ctx, f, y, o) {
+    const a = f.low / 2, b = f.top / 2; ctx.beginPath(); ctx.moveTo(-a, y); ctx.lineTo(-b, y + f.h); ctx.lineTo(b, y + f.h); ctx.lineTo(a, y); ctx.closePath(); ctx.save(); ctx.globalAlpha *= 0.62; ctx.fillStyle = shade(ctx, Math.max(a, b), METAL, '#a4a9b1'); ctx.fill(); ctx.restore(); ctx.strokeStyle = LINE; ctx.lineWidth = 1.2 * o.px; ctx.stroke();
+  }
   const widest = (v) => Math.max(...v.st.slice(v.i).map((s) => s.d + (s.boost ? 2 * s.boost.it.d * (1 + 0.55 * (Math.ceil(s.boost.n / 2) - 1)) : 0)), 1);
   return { ENGINES, ITEMS, PRESETS, G0, read, write, build, clone, now, mass, length, usable, push, phases, drag, draw, drawStage, widest, design: (p) => (p.which === 'own' ? p.design : (PRESETS[p.which] || PRESETS.two)[1]) };
 })();

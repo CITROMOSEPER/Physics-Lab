@@ -266,6 +266,7 @@ class App {
     if (this.scope?.sync()) this.renderScopeChips();
     if (this.loadMode) this.showLoads(); else this.renderErrors();
     if (this.flight?.id) this.flight.check();
+    this.viewChip();
     this.editor.dirty = true;
     this.refreshHLock?.();
   }
@@ -376,6 +377,17 @@ class App {
   track(id, on = this.scene.settings.follow !== id) {
     const s = this.scene.settings; if (this.scene.kind !== 'space') return; s.follow = on ? id : ''; this.editor.followed = null; if (on) this.editor.centre(id);
     this.autosave(); this.refreshInspector(true); this.updateSelBar(); this.editor.dirty = true;
+  }
+  /** From outside, or as seen by a body: the two buttons over a space scene that has one chosen (Seen from, Turning along with). */
+  viewChip() {
+    const H = $('#view-chip'), s = this.scene.settings, on = this.scene.kind === 'space' && !!this.world?.seenBy; H.hidden = !on; if (!on) return;
+    H.querySelectorAll('button').forEach((b, i) => { b.setAttribute('aria-checked', String((i === 0) === !!s.outside)); b.onclick = () => this.lookFrom(i === 0); });
+    H.querySelector('button:last-child').textContent = s.turn ? 'Turning along' : 'Moving along';
+  }
+  lookFrom(outside) {
+    const s = this.scene.settings; if (!!s.outside === outside) return; s.outside = outside;
+    if (s.rate2) { [s.rate, s.rate2] = [s.rate2, s.rate]; this.meter = null; this.updateSpeedTitle(); }           // (each has a speed that suits it)
+    this.editor.followed = null; this.commit(); this.recompile(); this.refreshInspector(true);
   }
   /** Mechanics or optics: the parts to choose from, the bars and the parameters are the kind's own. */
   setKind(kind) { kind = kindKey(kind); if (kind === this.scene.kind) return; this.scene.kind = kind; this.scene.settings = sceneSettings(KINDS[kind].lab ? {} : { ...this.scene.settings, rate: 1 }, kind); this.net = null; this.trails.clear(); this.kindChanged(); }
@@ -813,23 +825,25 @@ class App {
     if (!m) return;
     m.wall += wall; m.ran += ran;
     if (m.wall < 0.5) return;
-    const set = simRate(this.scene.settings), got = m.ran / m.wall;
+    const set = this.rateNow(), got = m.ran / m.wall;
     m.rate = this.gotRate = Math.abs(got / set - 1) < 0.02 ? set : got;
     m.wall = m.ran = 0;
     const behind = got < set * 0.8;
     if (behind || this.behind) { this.behind = behind; this.updateSpeedTitle(); }
   }
 
+  /** The speed that is set, or less while something happens that is to be watched (js/space.js, pace). */
+  rateNow() { return Math.min(simRate(this.scene.settings), this.world?.pace?.() ?? Infinity); }
   /** The speed it really runs at, under the clock: orange when that is less than the one set. */
   showRealSpeed() {
     const out = $('#real-speed'), r = this.running && !this.world?.error ? this.meter?.rate : 0;
     out.textContent = r > 0 ? this.rateText(r) : '—';
-    out.classList.toggle('behind', r > 0 && r < simRate(this.scene.settings) * 0.95);
+    out.classList.toggle('behind', r > 0 && r < this.rateNow() * 0.95);
   }
 
   /** Returns the scene's time it ran (with the part of a step it carries over). */
   runFrame(dt) {
-    if (this.lab) return this.runLab(simRate(this.scene.settings) * dt);
+    if (this.lab) return this.runLab(this.rateNow() * dt);
     const s = this.scene.settings, had = this.stepAcc || 0, want = simRate(s) * dt / s.dt + had;
     const n = Math.floor(want), done = n > 0 ? this.runSteps(n) : 0;
     this.stepAcc = done === n ? want - n : 0;
@@ -837,7 +851,7 @@ class App {
   }
   /** The newer kinds find their own steps: they are only asked how far they came, often enough for the graph. */
   runLab(T) {
-    const w = this.world, t0 = performance.now(), n = this.scope.traces.length ? clamp(Math.ceil(T / (this.scope.timeDiv / 60)), 1, 40) : 1;
+    const w = this.world, t0 = performance.now(); w.paced = this.scene.settings.gentle !== false; const n = this.scope.traces.length ? clamp(Math.ceil(T / (this.scope.timeDiv / 60)), 1, 40) : 1;
     let done = 0;
     for (let i = 0; i < n && performance.now() - t0 < 14; i++) {
       const got = w.advance(T / n); done += got;
@@ -1034,7 +1048,7 @@ class App {
     this.slider($('#speed'), {
       get: () => { const [lo, hi] = rateRange(this.scene); return Math.log10(simRate(this.scene.settings) / lo) / Math.log10(hi / lo); },
       set: (t) => { const [lo, hi] = rateRange(this.scene); this.scene.settings.rate = clamp((this.kind.roundRate || roundRate)(lo * Math.pow(hi / lo, t)), lo, hi); this.behind = false; this.gotRate = 0; this.meter = null; this.updateSpeedTitle(); },
-      end: () => this.commit(),
+      end: () => { this.commit(); if (this.running && this.rateNow() < simRate(this.scene.settings)) this.toast('Launches, burns and landings run more slowly', 'Always full speed', () => { this.scene.settings.gentle = false; this.commit(); this.refreshInspector(true); }, 5000); },
     });
     this.initHLock();
     // The name: shown as "Untitled" until it has one; typing it renames the scene (and its gallery file on the next save).
@@ -2511,7 +2525,7 @@ class App {
     if (ex.kind) { this.settings.loadKind = ex.kind; this.renderLoadBar(); }
     if (this.settings.scope !== !!this.scope.traces.length && !NARROW()) this.toggleScope(!!this.scope.traces.length);     // (the graph, for those that have something on it)
     this.setRunning(exKindOf(ex) === 'mechanics' || (!!this.world.moving && !ex.still));
-    requestAnimationFrame(() => { this.editor.fit(true); if (ex.view && this.scene.settings.follow) this.editor.centre(this.scene.settings.follow, ex.view); if (ex.flight) { this.flight.open(ex.flight, { run: ex.start !== false }); this.flight.wait = ex.watch || null; } });
+    requestAnimationFrame(() => { this.editor.fit(true); if (ex.view && this.scene.settings.follow) this.editor.centre(this.scene.settings.follow, ex.view); if (ex.flight) { this.flight.open(ex.flight, { run: ex.start !== false }); this.flight.wait = ex.watch || null; this.flight.leave = ex.leave || 0; } });
     if (ex.flight && ex.start === false) this.setRunning(false);
     this.toast(ex.name, 'Undo', () => this.undo(), 6000);
   }

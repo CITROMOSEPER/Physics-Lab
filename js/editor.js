@@ -205,6 +205,7 @@ class Editor {
 
   zoomAt(sx, sy, factor) {
     if (this.app.settings.zoomLock) return;          // zoom lock (the zoom menu): the wheel and the keys leave the zoom alone
+    if (factor > 1 && this.app.flight?.nearer(sx, sy, this.scale * factor)) return;
     const ns = clamp(this.scale * factor, MIN_SCALE, MAX_SCALE);
     const [wx, wy] = this.toWorld(sx, sy);
     this.scale = ns;
@@ -595,6 +596,7 @@ class Editor {
     const jump = Math.hypot(cx - p.cx, cy - p.cy) > JUMP && Math.hypot(cx - p.cx, cy - p.cy) / Math.max(now - p.t, 8) > JUMP_SPEED;
     if (jump || (d > PINCH_MIN && p.d > PINCH_MIN && Math.abs(Math.log(d / p.d)) > 0.7)) { Object.assign(p, { d, cx, cy, t: now }); return; }
     const ratio = d > PINCH_MIN && p.d > PINCH_MIN && !this.app.settings.zoomLock ? clamp(d / p.d, 0.82, 1.22) : 1;
+    if (ratio > 1 && this.app.flight?.nearer(cx, cy, this.scale * ratio)) return;
     const s = clamp(this.scale * ratio, MIN_SCALE, MAX_SCALE), k = s / this.scale;
     this.ox = cx - (p.cx - this.ox) * k; this.oy = cy - (p.cy - this.oy) * k; this.scale = s;
     Object.assign(p, { d, cx, cy, t: now });

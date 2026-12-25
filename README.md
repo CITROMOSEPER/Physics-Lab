@@ -46,9 +46,9 @@ plain scripts, so it opens straight from disk and can be served as it is.
     drawn while you plan. Transfers are worked out for you; while it flies, you can steer.
   - *Rockets* put together in a workshop from tanks, engines, separators, boosters, capsules, parachutes, heat shields and landing legs, with what each stage can do.
     They fly themselves into orbit, to the Moon or down to a landing, or you fly them: turn, throttle, separate the stages, from beside the rocket or on the map.
-    Dropped stages fall, burn up or land again.
+    Dropped stages fall, burn up or land again, and each can be watched. Zooming far out ends on the map, zooming in at a rocket beside it.
   - *Follow* any body or spacecraft, and the view stays with it.
-  - *Seen from anywhere*: any body stays put, and the view can turn along with another: Lagrange points (with the landscape that makes them), horseshoes, geostationary satellites.
+  - *Seen from anywhere*: any body stays put, and the view can turn along with another: one button changes between that and the view from outside. Lagrange points (with the landscape that makes them), horseshoes, geostationary satellites.
 - **Thermodynamics**, a kind of its own:
   - *Gases* under pistons and in tanks, valves between them, with p–V and T–s diagrams; boxes of up to 600 molecules that bounce for real.
   - *Engine cycles*: Otto, Diesel, Atkinson, Carnot, Stirling and gas turbine, also backward as refrigerators.

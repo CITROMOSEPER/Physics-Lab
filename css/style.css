@@ -926,6 +926,12 @@ body.lab #btn-mode { display: none; }
 
 /* ---------- Rockets (js/flight.js) ---------- */
 body.flight-bar #dock, body.flight #sel-bar { display: none; }
+#view-chip { position: fixed; top: var(--banner-top, 120px); left: 50%; transform: translateX(-50%); z-index: 11; padding: 4px; border-radius: calc(14px * var(--sq)); corner-shape: squircle; }
+#view-chip[hidden], body.flight #view-chip { display: none; }
+#banner:not([hidden]) + #view-chip, body:has(#sel-bar.on) #view-chip { top: calc(var(--banner-top, 120px) + 56px); }
+body:has(#sel-bar.on) #banner:not([hidden]) + #view-chip { top: calc(var(--banner-top, 120px) + 112px); }
+#view-chip button { padding: 0 14px; white-space: nowrap; }
+.flight-fade { position: fixed; z-index: 1; pointer-events: none; transition: opacity 380ms ease; }
 body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 #flight-hud { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 16px; padding: 10px 14px; border-radius: calc(20px * var(--sq)); corner-shape: squircle; max-width: calc(100vw - 16px); }
 #flight-hud[hidden] { display: none; }
@@ -942,6 +948,8 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 .fh-gas .fslider { width: 100%; height: 36px; }
 .fh-gas .pill-btn { flex: 1; padding: 0 8px; }
 .fh-main .pill-btn { white-space: nowrap; }
+.fh-watch .dd { width: 100%; }
+.fh-watch:empty { display: none; }
 .fh-stage { background: var(--accent); color: #fff; min-width: 150px; }
 .fh-stage:disabled { background: var(--fill); color: var(--ink-2); }
 .fh-stages { display: flex; flex-direction: column; gap: 3px; }
@@ -972,4 +980,4 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 #ws-stages th { color: var(--ink-2); font-size: 0.6875rem; vertical-align: bottom; line-height: 1.2; }
 #ws-stages tfoot td { font-weight: 650; box-shadow: inset 0 0.5px 0 var(--hairline); }
 #ws-stages .bad { color: #ff3b30; font-weight: 700; }
-@media (max-width: 860px) { #ws-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: max-content; overflow-y: auto; } #ws-parts, #ws-side { min-height: auto; overflow: visible; } #ws-canvas { order: -1; height: 46vh; } .ws-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 860px) { #ws-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: max-content; overflow-y: auto; } #ws-parts, #ws-side { min-height: auto; overflow: visible; } #ws-canvas { order: -1; height: 46vh; position: sticky; top: 0; z-index: 2; } .ws-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

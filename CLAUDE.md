@@ -64,6 +64,8 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
 - Rockets: a design is one text, its parts from the top down (`Rocketry.read` in `js/rocket.js`, which only takes what it knows, within limits), as in the file, the workshop and for
   Nova. `js/space.js` flies them, `js/flight.js` shows them and passes on the controls. After a change of an engine, a part or the guidance, every preset must still reach its orbit
   or land (`tests/space.js`), and “Launch, then to the Moon” its Moon: its plan's angle and speed depend on the rocket.
+- What lies on a planet's ground or hangs in its air (smoke, wrecks, pads) is kept as an angle on the planet that turns (`turnRate`), never as a place: the ground moves at 465 m/s.
+- A scene with `frame`/`turn` set can be watched from outside (`outside`); every path is kept both ways (`trail`, `trail2`).
 - Fields: `js/fieldsolve.js` knows no parts. A grid's lines go through the edges of what is drawn; check a change with the capacitances, inductances and forces of the tests.
 - The capacitor or coil saved for Circuit Lab is a file of that app: when its `capacitor` or `inductor` change there, change `CIRCUIT` in `js/fields.js`.
 

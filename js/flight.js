@@ -13,15 +13,32 @@ class Flight {
   /** What the view goes along with: the rocket, or a piece that has dropped off it. */
   get seen() { const e = this.el; if (!e) return null; const d = this.watch && this.app.world.shedding.find((o) => o.id === this.watch && !o.gone); return d && d.main ? d : e; }
   /** On to the next piece that still flies (or stands), and back to the rocket. */
-  other(step = 1) { const e = this.el; if (!e) return; const L = [e, ...this.app.world.shedding.filter((o) => o.from === e.id && !o.gone && !(o.down && this.app.world.t - o.down.t > 60))], i = L.indexOf(this.seen), n = L[(i + step + L.length) % L.length]; this.watch = n === e ? null : n.id; this.app.editor.dirty = true; this.update(true); }
+  pieces() { const e = this.el, w = this.app.world; return e ? [e, ...w.shedding.filter((o) => o.from === e.id && !o.gone && (o.id === this.watch || !(o.down && w.t - o.down.t > 60)))] : []; }
+  other(step = 1) { const e = this.el; if (!e) return; const L = this.pieces(), i = L.indexOf(this.seen), n = L[(i + step + L.length) % L.length]; this.look(n.id); }
+  look(id) { this.watch = id === this.id ? null : id; this.wait = null; this.app.editor.dirty = true; this.update(true); }
 
   open(id, { run = false, zoom = 0 } = {}) {
     const c = this.app.scene.components.find((o) => o.id === id && o.type === 'rocket'); if (!c) return;
-    this.id = id; this.on = true; this.watch = null; this.wait = null; this.smoke = []; const e = this.el, L = e ? Math.max(8, Rocketry.length(e.veh)) : 40; this.z = zoom || (this.app.editor.H * 0.34) / L; this.want = this.z; this.app.editor.sel = new Set(); this.app.selectionChanged();
-    if (this.app.scene.settings.rate > 20) { this.app.scene.settings.rate = 1; this.app.updateSpeedTitle(); }
+    this.id = id; this.on = true; this.watch = null; this.wait = null; this.leave = 0; this.smoke = []; const e = this.el, L = e ? Math.max(8, Rocketry.length(e.veh)) : 40; this.z = zoom || (this.app.editor.H * 0.34) / L; this.want = this.z; this.app.editor.sel = new Set(); this.app.selectionChanged();
+    const S = this.app.scene.settings; if (S.rate > 20) { this.was = [S, S.rate]; S.rate = 10; this.app.updateSpeedTitle(); }       // (on the map it goes on as fast as before)
     if (run) this.app.setRunning(true); this.show();
   }
-  close() { this.on = false; this.show(); if (this.el && this.app.scene.settings.follow !== this.id) this.app.track(this.id, true); }
+  close() { this.on = false; const S = this.app.scene.settings; if (this.was?.[0] === S && S.rate === 10) { S.rate = this.was[1]; this.app.updateSpeedTitle(); } this.was = null; this.show(); if (this.el && this.app.scene.settings.follow !== this.id) this.app.track(this.id, true); }
+  /** How large (pixels to a metre) things are where the map takes over, and where the map hands back. */
+  edge(P) { const H = this.app.editor.H, u = this.app.world.unit; return [Math.min((0.3 * H) / P.R, 130 / u), Math.min((0.95 * H) / P.R, 159 / u)]; }
+  /** Out to the map, just as large. */
+  toMap(steps = 0) {
+    const ed = this.app.editor, u = this.app.world.unit, z = this.z; this.fade(); this.close(); const n = this.app.insets(), m = Math.min(ed.W - n.left - n.right, ed.H - n.top - n.bottom) / 2; ed.centre(this.id, steps || m / (z * u), false); this.app.viewChanged?.();
+  }
+  /** Zooming in on the map: at a rocket, that ends beside it. Says whether it did. */
+  nearer(sx, sy, scale) {
+    const app = this.app, w = app.world; if (this.on || app.scene.kind !== 'space' || !w?.small || app.sheetOpen()) return false; const ed = app.editor;
+    const at = (e) => { const [x, y] = e.P[0]; return Math.hypot(x * ed.scale + ed.ox - sx, y * ed.scale + ed.oy - sy); }, L = w.small.filter((e) => e.c.type === 'rocket' && e.main && !e.gone && (at(e) < 110 || app.scene.settings.follow === e.id)).sort((a, b) => at(a) - at(b)), e = L[0];
+    if (!e || scale / w.unit < this.edge(e.main)[1]) return false;
+    this.fade(); const watch = this.id === e.id ? this.watch : null; this.open(e.id, { zoom: scale / w.unit }); this.watch = watch; return true;
+  }
+  /** One picture turns into the other. */
+  fade() { const cv = this.app.editor.cv, r = cv.getBoundingClientRect(), o = document.createElement('canvas'); if (!r.width || document.hidden) return; o.width = cv.width; o.height = cv.height; try { o.getContext('2d').drawImage(cv, 0, 0); } catch { return; } o.className = 'flight-fade'; Object.assign(o.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); cv.after(o); requestAnimationFrame(() => requestAnimationFrame(() => { o.style.opacity = 0; })); setTimeout(() => o.remove(), 450); }
   /** The scene has changed: is there still a rocket to look at? */
   check() { if (this.id && !this.app.scene.components.some((o) => o.id === this.id && o.type === 'rocket')) { this.id = null; this.on = false; } if (this.app.scene.kind !== 'space') { this.on = false; this.id = null; } this.show(); }
   show() { document.body.classList.toggle('flight', this.on); this.hud.hidden = !(this.on || (this.id && this.el && !this.app.atStart)); document.body.classList.toggle('flight-bar', !this.hud.hidden); this.app.editor.dirty = true; this.names(); this.update(true); }
@@ -31,15 +48,22 @@ class Flight {
     const app = this.app, w = app.world, me = this.el; if (!me || !me.main) { this.on = false; this.show(); return; }
     if (this.wait) { const d = w.shedding.find((o) => o.from === me.id && o.auto); if (d) { this.watch = d.id; this.wait = null; } }                 // (an example that wants to show the stage that comes back)
     const e = this.seen;
-    const P = e.main, q = w.sight(e), L = Rocketry.length(e.veh), ins = app.insets ? app.insets() : { left: 0, right: 0, top: 0, bottom: 0 }, cx = ins.left + (W - ins.left - ins.right) / 2, cy = ins.top + (H - ins.top - Math.max(ins.bottom, this.hud.offsetHeight + 24)) / 2; this.z += (this.want - this.z) * 0.18; const z = this.z;
+    const P = e.main, q = w.sight(e), L = Rocketry.length(e.veh), ins = app.insets ? app.insets() : { left: 0, right: 0, top: 0, bottom: 0 }, cx = ins.left + (W - ins.left - ins.right) / 2, cy = ins.top + (H - ins.top - Math.max(ins.bottom, this.hud.offsetHeight + 24)) / 2; this.z *= Math.exp(Math.log(this.want / this.z) * 0.18); const z = this.z, [out] = this.edge(P);
+    if (z < out * 1.02 && this.want < z) { this.toMap(); return; }
+    if (this.leave && me.phase === 'orbit') { const n = this.leave; this.leave = 0; this.toMap(n); return; }          // (an example that goes on on the map)
     // up on the screen is away from the ground; the middle of the rocket is in the middle
-    const ux = q.ux, uy = q.uy, tx = uy, ty = -ux, on = e.phase === 'pad' ? 1 : 1, half = (L / 2) * on, mx = e.X + Math.cos(e.th) * half, my = e.Y + Math.sin(e.th) * half;
-    const at = (X, Y) => { const dx = X - mx, dy = Y - my; return [cx + (dx * tx + dy * ty) * z, cy - (dx * ux + dy * uy) * z]; };
+    // (far out it turns until it lies as the map does)
+    const ux = q.ux, uy = q.uy, near = clamp(Math.log(z / out) / Math.log(12), 0, 1), k0 = near * near * (3 - 2 * near), B = Math.PI / 2 + Math.atan2(-ux, uy) * k0, sux = Math.cos(B), suy = Math.sin(B), tx = suy, ty = -sux, on = e.phase === 'pad' ? 1 : 1, half = (L / 2) * on, mx = e.X + Math.cos(e.th) * half, my = e.Y + Math.sin(e.th) * half;
+    const at = (X, Y) => { const dx = X - mx, dy = Y - my; return [cx + (dx * tx + dy * ty) * z, cy - (dx * sux + dy * suy) * z]; };
     this.sky(ctx, W, H, q, P, at); const spin = w.turnRate(P) * w.t;
     // the ground, as far as it can be seen
     const R = P.R, a0 = Math.atan2(uy, ux), wide = Math.min(Math.PI, ((W + H) / z / R) * 0.9 + 0.02 * Math.sqrt(Math.max(0, q.h) / R) * 20 + 1e-7), N = 160, pts = []; for (let i = 0; i <= N; i++) { const s = (i / N) * 2 - 1, a = a0 - Math.sign(s) * Math.abs(s) ** 1.7 * wide; pts.push(at(P.X + R * Math.cos(a), P.Y + R * Math.sin(a))); }
-    ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(clamp(p[0], -1e5, 1e5), clamp(p[1], -1e5, 1e5)) : ctx.moveTo(clamp(p[0], -1e5, 1e5), clamp(p[1], -1e5, 1e5)))); if (wide < Math.PI) { ctx.lineTo(1e5, H + 1e5); ctx.lineTo(-1e5, H + 1e5); } ctx.closePath();
+    if (R * z < 6 * H) { const [x, y] = at(P.X, P.Y); ctx.beginPath(); ctx.arc(x, y, R * z, 0, 7); }
+    else { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(clamp(p[0], -1e5, 1e5), clamp(p[1], -1e5, 1e5)) : ctx.moveTo(clamp(p[0], -1e5, 1e5), clamp(p[1], -1e5, 1e5)))); if (wide < Math.PI) { ctx.lineTo(1e5, H + 1e5); ctx.lineTo(-1e5, H + 1e5); } ctx.closePath(); }
     const [top, deep] = this.soil(P); const g0 = pts[N / 2 | 0]?.[1] ?? H, q2 = ctx.createLinearGradient(0, g0, 0, g0 + Math.max(60, Math.min(H, 4e3 * z))); q2.addColorStop(0, top); q2.addColorStop(1, deep); ctx.fillStyle = q2; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+    if (k0 < 1) for (const b of w.big) {                                     // (and the bodies look as they do there)
+      if (b.gone) continue; const [x, y] = at(b.X, b.Y), a = b === P ? 1 - k0 : 1; if (a < 0.02 || Math.abs(x) > 1e5 || Math.abs(y) > 1e5) continue; const S = z * w.unit; ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.rotate(B - Math.PI / 2); ctx.scale(S, S); TYPES[b.c.type].draw({ ctx, lw: 1.5 / S, on: '#0a84ff', fg: '#fff' }, b.c, [[0, 0]], b); ctx.restore();
+    }
     this.scenery(ctx, W, H, P, a0, spin, at, z, q);
     if (e.site && e.site.on === P) this.launchPad(ctx, e, P, spin, at, z, L);
     this.smokes(ctx, w, P, spin, at, z, q);
@@ -47,19 +71,28 @@ class Flight {
     // the other rockets and the pieces that have dropped off
     const all = [...w.small.filter((o) => o !== e && !o.gone), e];
     for (const o of all) {
-      if (o.boom) continue; const v = o.veh, [x, y] = at(o.X, o.Y), l = v ? Rocketry.length(v) : 6, big = l * z, c = o.c.type === 'rocket' ? o.c.name : ''; if (x < -400 - big || x > W + 400 + big || y < -400 - big || y > H + 400 + big) { if ((o.from === e.id || o.id === e.from || o.from === e.from) && o !== e) this.pointer(ctx, W, H, x, y, o, e); continue; }
+      if (o.boom) { this.crashed(ctx, o, w, at, z, P, a0); continue; } const v = o.veh, [x, y] = at(o.X, o.Y), l = v ? Rocketry.length(v) : 6, big = l * z, c = o.c.type === 'rocket' ? o.c.name : ''; if (x < -400 - big || x > W + 400 + big || y < -400 - big || y > H + 400 + big) { if ((o.from === e.id || o.id === e.from || o.from === e.from) && o !== e) this.pointer(ctx, W, H, x, y, o, e); continue; }
       const col = TINTS[o.p.color] || '#ff9500'; let tilt = o.th; if (o === e || v) { o.shown = o.shown === undefined ? o.th : o.shown + Math.atan2(Math.sin(o.th - o.shown), Math.cos(o.th - o.shown)) * (app.running && app.scene.settings.rate <= 20 ? 0.25 : 1); tilt = o.shown; }
-      const sx = Math.cos(tilt) * tx + Math.sin(tilt) * ty, sy = Math.cos(tilt) * ux + Math.sin(tilt) * uy, rot = Math.atan2(sx, sy); ctx.save();
+      const sx = Math.cos(tilt) * tx + Math.sin(tilt) * ty, sy = Math.cos(tilt) * sux + Math.sin(tilt) * suy, rot = Math.atan2(sx, sy); ctx.save();
       if (big < 14 || !v) { ctx.translate(x, y); ctx.rotate(rot); ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(4.5, 6); ctx.lineTo(-4.5, 6); ctx.closePath(); ctx.fillStyle = o === e ? '#ffffff' : col; ctx.fill(); ctx.strokeStyle = '#0a84ff'; ctx.lineWidth = o === e ? 2 : 0; if (o === e) ctx.stroke(); if (v?.thr > 0 && o.F) { ctx.beginPath(); ctx.moveTo(-3, 7); ctx.lineTo(0, 16); ctx.lineTo(3, 7); ctx.fillStyle = '#ff9f0a'; ctx.fill(); } ctx.restore(); if (c && o !== e) this.label(ctx, c, x, y - 16); continue; }
       ctx.translate(x, y); ctx.rotate(rot); ctx.scale(z, -z);
       if (o.veh.st[0]?.booster && o.veh.alone) this.empty(ctx, o.veh.st[0], col, 1 / z); else Rocketry.draw(ctx, v, { px: 1 / z, color: col, pr: o.see?.pr ?? q.pr, legs: o.phase === 'pad' || (Rocketry.now(v)?.legs && (o.see?.h ?? 1e9) < 2500 && (o.see?.vr ?? 0) < 0), chute: v.full ?? 1, fuel: false });
       if (o.flux > 3e4 && v) { const k = clamp(o.flux / 1.5e6, 0.12, 0.9), go = Math.atan2(o.see.gy, o.see.gx) - o.th, front = Math.cos(go) > 0 ? l : 0, d = Rocketry.widest(v), s = Math.cos(go) > 0 ? 1 : -1, q3 = ctx.createRadialGradient(0, front, d * 0.2, 0, front - s * d * 0.6, d * 1.9); q3.addColorStop(0, `rgba(255,225,170,${k})`); q3.addColorStop(0.5, `rgba(255,120,40,${k * 0.6})`); q3.addColorStop(1, 'rgba(255,70,20,0)'); ctx.beginPath(); ctx.ellipse(0, front - s * d * 0.8, d * 1.5, d * 2, 0, 0, 7); ctx.fillStyle = q3; ctx.fill(); }
       ctx.restore(); if (c && o !== e) this.label(ctx, c, x, y - big - 12);
     }
-    for (const o of all) if (o.boom) { const s = (performance.now() - o.boom.at) / 1000, B = o.boom.on, [x, y] = at(B.X + o.boom.X, B.Y + o.boom.Y); if (s < 1.6) { const r = Math.max(26, 30 * z) * (0.4 + s * 1.6); for (const [k, col] of [[1, 'rgba(255,120,20,'], [0.65, 'rgba(255,200,60,'], [0.35, 'rgba(255,255,230,']]) { ctx.beginPath(); ctx.arc(x, y, r * k, 0, 7); ctx.fillStyle = `${col}${0.7 * (1 - s / 1.6)})`; ctx.fill(); } app.editor.dirty = true; } }
     // how large things are
     const bar = niceLen(110 / z), bx = ins.left + 18, by = ins.top + 14; ctx.fillStyle = ctx.strokeStyle = q.rho > 0.25 ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by + 6); ctx.lineTo(bx + bar * z, by + 6); ctx.lineTo(bx + bar * z, by); ctx.stroke(); ctx.font = `600 12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(bar >= 1000 ? `${bar / 1000} km` : `${bar} m`, bx, by + 11);
     if (app.running || Math.abs(this.want - z) > z * 0.01) app.editor.dirty = true;
+  }
+  /** Where one was lost: a flash, and what is left of it, on the ground that turns along with the planet. */
+  crashed(ctx, o, w, at, z) {
+    const b = o.boom, B = b.on.into || b.on, a = b.a + w.turnRate(b.on) * (w.t - b.t), s = (performance.now() - b.at) / 1000, [x, y] = at(B.X + b.r * Math.cos(a), B.Y + b.r * Math.sin(a)); if (Math.abs(x) > 5000 || Math.abs(y) > 5000) return;
+    const c = Math.cos(a), n = Math.sin(a), g = (b.on.mu / b.on.R ** 2) || 9.8;
+    if (b.how !== 'burn') for (let i = 0; i < 11; i++) {
+      const r1 = Math.abs(Math.sin(i * 91.7 + b.a * 7) * 4375.5) % 1, r2 = Math.abs(Math.sin(i * 37.3 + 2) * 9631.1) % 1, size = b.d * (0.22 + 0.4 * r2), up = Math.sqrt(2 * g * (1 + r1 * b.l * 0.45)), fall = (2 * up) / g, t = Math.min(s, fall), along = (r2 - 0.5) * Math.min(3, b.l / 6 + 1) * b.d * 1.6 * (t / fall) * 2, h = Math.max(0, up * t - (g * t * t) / 2) + size * 0.2;
+      if (size * z < 1.2) continue; const [px, py] = at(B.X + (b.r + h) * c + along * n, B.Y + (b.r + h) * n - along * c); ctx.save(); ctx.translate(px, py); ctx.rotate(r1 * 6 + (s < fall ? t * 5 * (r2 - 0.5) : fall * 5 * (r2 - 0.5))); ctx.fillStyle = ['#c9ccd2', '#7b7f86', '#3a3d42'][i % 3]; ctx.strokeStyle = '#4b4e54'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-size * z * 0.5, -size * z * 0.25); ctx.lineTo(size * z * 0.45, -size * z * (0.1 + 0.3 * r1)); ctx.lineTo(size * z * 0.5, size * z * 0.25); ctx.lineTo(-size * z * 0.35, size * z * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); if (s < fall) this.app.editor.dirty = true;
+    }
+    if (s < 1.6) { const r = Math.max(26, b.d * 5 * z) * (0.4 + s * 1.6); for (const [k, col] of [[1, 'rgba(255,120,20,'], [0.65, 'rgba(255,200,60,'], [0.35, 'rgba(255,255,230,']]) { ctx.beginPath(); ctx.arc(x, y, r * k, 0, 7); ctx.fillStyle = `${col}${0.7 * (1 - s / 1.6)})`; ctx.fill(); } this.app.editor.dirty = true; }
   }
   label(ctx, t, x, y) { ctx.font = `600 12px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 3; ctx.strokeText(t, x, y); ctx.fillText(t, x, y); }
   /** At the edge: where a stage that is out of sight flies, and how far away it is. */
@@ -84,9 +117,16 @@ class Flight {
     ctx.fillStyle = '#8b8d92'; ctx.fillRect(x - (d + 9) * z, y - 0.2 * z, (2 * d + 18) * z, 1.6 * z); if (l < 9) return; const X = x + (d / 2 + 4.5) * z, h = l * 0.92 * z, b = 3.2 * z; ctx.strokeStyle = '#b8443a'; ctx.lineWidth = Math.max(1, 0.22 * z); ctx.beginPath(); ctx.moveTo(X, y); ctx.lineTo(X, y - h); ctx.moveTo(X + b, y); ctx.lineTo(X + b, y - h); const n = Math.max(3, Math.round(h / b)); for (let i = 0; i < n; i++) { const y1 = y - (h * i) / n, y2 = y - (h * (i + 1)) / n; ctx.moveTo(X, y1); ctx.lineTo(X + b, y2); ctx.moveTo(X, y2); ctx.lineTo(X + b, y2); } if (e.phase === 'pad' && !e.landed) for (const k of [0.55, 0.86]) { ctx.moveTo(X, y - h * k); ctx.lineTo(x + (d / 2) * z, y - h * k); } ctx.stroke();
   }
   smokes(ctx, w, P, spin, at, z, q) {
-    const S = this.smoke, now_ = performance.now(), run = this.app.running && this.app.scene.settings.rate <= 20; if (run) for (const o of w.small) if (o.veh && o.F > 0 && o.see && o.see.rho > 0.003 && !o.down) { const d = Rocketry.now(o.veh)?.d || 1, r = o.see.r, a = Math.atan2(o.see.uy, o.see.ux) - spin; if (z * d > 1.5 && (this.puff = (this.puff || 0) + 1) % 2) S.push({ r: r - 3 * d * Math.sin(Math.atan2(o.see.uy, o.see.ux) - o.th + Math.PI / 2), a: a + ((Math.random() - 0.5) * d) / r - (3 * d * Math.sin(o.th - Math.atan2(o.see.uy, o.see.ux))) / r, at: now_, d, k: Math.min(1, o.see.pr * 2 + 0.15) }); }
-    while (S.length && (now_ - S[0].at > 7000 || S.length > 420)) S.shift();
-    for (const s of S) { const t = (now_ - s.at) / 1000, r = s.d * (0.8 + t * 1.5), a = s.a + spin, R = Math.max(P.R + r * 0.3, s.r), [x, y] = at(P.X + R * Math.cos(a), P.Y + R * Math.sin(a)); ctx.beginPath(); ctx.arc(x, y, r * z, 0, 7); ctx.fillStyle = `rgba(236,236,240,${0.32 * s.k * Math.max(0, 1 - t / 7)})`; ctx.fill(); } if (S.length) this.app.editor.dirty = true; void q;
+    const S = this.smoke, now_ = performance.now(), run = this.app.running && this.app.rateNow() <= 20;
+    if (run) for (const o of w.small) {
+      if (!o.veh || o.main !== P || !(o.F > 0) || !o.see || !(o.see.rho > 0.003) || o.down) { o.puff = null; continue; }
+      const v = Rocketry.now(o.veh), d = Math.max(1, (v?.d || 1) * (v?.boost?.on ? 1.8 : 1)), th = o.shown ?? o.th, X = o.X - P.X - 2.2 * d * Math.cos(th), Y = o.Y - P.Y - 2.2 * d * Math.sin(th), r = Math.hypot(X, Y), a = Math.atan2(Y, X) - spin, l = o.puff; o.puff = { r, a, at: now_ }; if (z * d < 1.5) continue;
+      const da = l ? Math.atan2(Math.sin(a - l.a), Math.cos(a - l.a)) : 0, far = l ? Math.hypot(r - l.r, da * r) : 0; if (!l || far > 5000 || now_ - l.at > 400) continue;
+      const gap = Math.max(d * 0.55, far / 18), n = Math.max(1, Math.min(18, Math.round(far / gap))); if (far < d * 0.2 && Math.random() > 0.35) continue;
+      for (let i = 1; i <= n; i++) { const f = i / n; S.push({ r: l.r + (r - l.r) * f + (Math.random() - 0.5) * d * 0.4, a: l.a + da * f + ((Math.random() - 0.5) * d * 0.5) / r, at: l.at + (now_ - l.at) * f, d: Math.max(d, gap * 0.8), k: Math.min(1, o.see.pr * 2 + 0.15) * Math.min(1, (d * 1.6) / gap) }); }
+    }
+    while (S.length && (now_ - S[0].at > 7000 || S.length > 900)) S.shift();
+    for (const s of S) { const t = (now_ - s.at) / 1000, r = s.d * (0.45 + 1.5 * Math.min(t, 1) + 0.6 * t), a = s.a + spin, R = Math.max(P.R + r * 0.3, s.r), [x, y] = at(P.X + R * Math.cos(a), P.Y + R * Math.sin(a)); ctx.beginPath(); ctx.arc(x, y, r * z, 0, 7); ctx.fillStyle = `rgba(236,236,240,${0.24 * s.k * Math.max(0, 1 - t / 7)})`; ctx.fill(); } if (S.length) this.app.editor.dirty = true; void q;
   }
   /** Its orbit, once there is more to see than the rocket. */
   path(ctx, w, e, at) {
@@ -95,7 +135,7 @@ class Flight {
   }
   /** An empty side booster by itself. */
   empty(ctx, s, col, px) { const d = s.d, l = s.len - 1.6 * d; ctx.lineWidth = 1.2 * px; ctx.strokeStyle = '#5c6066'; ctx.beginPath(); ctx.rect(-d / 2, 0.8 * d, d, l); ctx.fillStyle = '#d5d8dd'; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-d / 2, 0.8 * d + l); ctx.lineTo(0, 0.8 * d + l + d * 1.1); ctx.lineTo(d / 2, 0.8 * d + l); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-d * 0.14, 0.9 * d); ctx.lineTo(-d * 0.4, 0); ctx.lineTo(d * 0.4, 0); ctx.lineTo(d * 0.14, 0.9 * d); ctx.fillStyle = '#3a3d42'; ctx.fill(); }
-  zoom(f) { this.want = clamp(this.want * f, 2e-5, 60); this.app.editor.dirty = true; }
+  zoom(f) { const P = this.seen?.main; this.want = clamp(this.want * f, P ? this.edge(P)[0] * 0.8 : 1e-6, 60); this.app.editor.dirty = true; }
 
   /* ================= the bar ================= */
   buildHud() {
@@ -103,7 +143,7 @@ class Flight {
     H.innerHTML = `<div class="fh-nums"></div><canvas class="fh-dial" width="168" height="168" aria-hidden="true"></canvas>
       <div class="fh-steer"><div class="fh-row"><button class="ibtn" data-turn="1" title="Turn left (A)" aria-label="Turn left">${ICONS.rotl}</button><button class="ibtn" data-turn="-1" title="Turn right (D)" aria-label="Turn right">${ICONS.rotate}</button></div><span class="fh-hold"></span></div>
       <div class="fh-gas"><div class="fslider" id="fh-thr" role="slider" tabindex="0" aria-label="Throttle"><div class="fslider-fill"></div><output></output></div><div class="fh-row"><button class="pill-btn quiet" data-act="cut" title="Cut the engine (X)">Off</button><button class="pill-btn quiet" data-act="full" title="Full throttle (Z)">Full</button></div></div>
-      <div class="fh-stages"></div><div class="fh-main"><button class="pill-btn fh-stage" data-act="stage" title="Next stage (Space)"></button><button class="pill-btn quiet" data-act="over"></button><button class="pill-btn quiet" data-act="other" title="On to the next piece (])" hidden></button><button class="pill-btn quiet" data-act="map" title="Between the flight and the map (M)"></button></div>`;
+      <div class="fh-stages"></div><div class="fh-main"><button class="pill-btn fh-stage" data-act="stage" title="Next stage (Space)"></button><button class="pill-btn quiet" data-act="over"></button><span class="fh-watch" title="What the view goes along with ([ and ])"></span><button class="pill-btn quiet" data-act="map" title="Between the flight and the map (M)"></button></div>`;
     const $h = (s) => H.querySelector(s); this.dial = $h('.fh-dial'); this.nums = $h('.fh-nums'); this.stages = $h('.fh-stages');
     for (const b of H.querySelectorAll('[data-turn]')) { const go = (v) => { const e = this.el; if (e) e.turnTo = v; }; b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); try { b.setPointerCapture(ev.pointerId); } catch { /* ignore */ } go(+b.dataset.turn); }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, () => go(0)); }
     for (const b of H.querySelectorAll('[data-act]')) b.onclick = () => this.act(b.dataset.act);
@@ -111,12 +151,17 @@ class Flight {
   }
   /** What the ways to point are called (a dropdown). */
   names() { const host = this.hud?.querySelector('.fh-hold'), e = this.el; if (!host || !e) return; const L = { '': 'Points freely', f: 'Points forward', b: 'Points backward', u: 'Points up', l: 'Points level' }; if (host.firstChild && this.held === e.hold) return; this.held = e.hold; host.replaceChildren(this.app.dropdown(Object.entries(L).map(([value, label]) => ({ value, label })), e.hold, (v) => { const q = this.el; if (q) { q.hold = v; this.held = v; } })); }
+  /** The rocket and what has dropped off it: which one to go along with. */
+  choose() {
+    const host = this.hud.querySelector('.fh-watch'), L = this.on ? this.pieces() : [], key = L.length > 1 ? L.map((o) => o.id).join() : ''; if (this.choice !== key) { this.choice = key; host.replaceChildren(...(key ? [this.app.dropdown(L.map((o) => ({ value: o.id, label: this.called(o) })), this.seen.id, (v) => this.look(v))] : [])); this.shownPiece = this.seen?.id; }
+    else if (key && this.shownPiece !== this.seen.id) { this.shownPiece = this.seen.id; host.firstChild.setValue(this.seen.id); }
+  }
+  called(o) { return o.id === this.id ? 'The rocket' : o.of?.side ? (o.of.side > 0 ? `Side boosters, stage ${o.of.n}: left` : `Side boosters, stage ${o.of.n}: right`) : `Stage ${o.of?.n || 1}`; }
   gas(t) { const e = this.el; if (!e || !this.mine) return; e.veh.thr = clamp(t, 0, 1); this.app.world.ahead = null; this.app.editor.dirty = true; }
   act(a) {
     const app = this.app, w = app.world, e = this.el; if (!e) return;
-    if (a === 'map') { if (this.on) this.close(); else this.open(this.id); return; }
+    if (a === 'map') { this.fade(); if (this.on) this.close(); else this.open(this.id); return; }
     if (a === 'over') { const c = app.scene.components.find((o) => o.id === this.id), to = c.props.pilot === 'hand' ? (e.phase === 'pad' && !e.landed ? 'orbit' : 'land') : 'hand'; c.props.pilot = to; app.commit(); const q = this.el; if (q) { q.burn = null; q.hold = 'f'; if (to === 'hand') { if (q.phase === 'up' || q.phase === 'orbit') q.phase = 'fly'; } else if (to === 'land') { q.phase = q.phase === 'pad' ? 'pad' : 'fly'; q.braking = false; } } this.names(); this.update(true); return; }
-    if (a === 'other') { this.other(); return; }
     if (!this.mine) { app.toast('It flies by itself. Take over first', 'Take over', () => this.act('over'), 4000); return; }
     if (a === 'cut') this.gas(0); else if (a === 'full') this.gas(1); else if (a === 'stage') { w.stage(e); if (!app.running) app.setRunning(true); } this.update(true); app.editor.dirty = true;
   }
@@ -135,16 +180,16 @@ class Flight {
   }
   /** Brings the bar up to date (some eight times a second). */
   update(force) {
-    const app = this.app; if (!this.el || this.hud.hidden || !this.el.main) { if (this.hud && !this.hud.hidden && !this.el) this.hud.hidden = true; return; } const e = this.on ? this.seen : this.el, w = app.world, q = w.sight(e), o = w.orbit(e), v = e.veh, s = Rocketry.now(v), mine = this.mine, low = q.h < 0.02 * q.P.R || e.phase === 'pad'; void force;
+    const app = this.app; if (!this.el || this.hud.hidden || !this.el.main) { if (this.hud && !this.hud.hidden && !this.el) this.hud.hidden = true; return; } const e = this.on ? this.seen : this.el, w = app.world, q = w.sight(e), o = w.orbit(e), v = e.veh, s = Rocketry.now(v), mine = this.mine, low = q.h < 0.02 * q.P.R || e.phase === 'pad', still = e.phase === 'pad' || !!e.down; void force;
     const km_ = (m) => (m === Infinity ? '∞' : Math.abs(m) < 1e4 ? fmtQ(Math.round(m), 'm') : fmtQ(m / 1000, 'km', 4)), ms = (x) => (Math.abs(x) < 1000 ? fmtQ(+x.toFixed(Math.abs(x) < 10 ? 1 : 0), 'm/s') : fmtQ(x / 1000, 'km/s'));
-    const rows = [['Height', km_(Math.max(0, q.h))], [low ? 'Speed over ground' : 'Speed in orbit', ms(low ? q.gv : Math.hypot(q.vx, q.vy))], ['Climbs with', ms(e.phase === 'pad' ? 0 : q.vr)], ['Highest', e.phase === 'pad' ? '—' : km_(o.far - q.P.R)], ['Lowest', e.phase === 'pad' ? '—' : o.near < q.P.R ? 'in the ground' : km_(o.near - q.P.R)], ['Feels', `${((e.phase === 'pad' ? q.g : e.felt || 0) / 9.80665).toFixed(1)} g`]];
+    const rows = [['Height', km_(Math.max(0, q.h))], [low ? 'Speed over ground' : 'Speed in orbit', ms(low ? q.gv : Math.hypot(q.vx, q.vy))], ['Climbs with', ms(still ? 0 : q.vr)], ['Highest', still ? '—' : km_(o.far - q.P.R)], ['Lowest', still ? '—' : o.near < q.P.R ? 'in the ground' : km_(o.near - q.P.R)], ['Feels', `${((still ? q.g : e.felt || 0) / 9.80665).toFixed(1)} g`]];
     if (this.nums.childElementCount !== rows.length) this.nums.innerHTML = rows.map(() => '<div><span></span><b></b></div>').join(''); rows.forEach(([a, b], i) => { const d = this.nums.children[i]; if (d.firstChild.textContent !== a && d.dataset.k !== a) { d.firstChild.textContent = a; d.dataset.k = a; } if (d.lastChild.dataset.v !== b) { d.lastChild.textContent = b; d.lastChild.dataset.v = b; } });
-    const sc = app.settings.scope ? document.getElementById('scope')?.getBoundingClientRect() : null; this.hud.style.bottom = `${sc && sc.top < innerHeight && sc.width ? Math.round(innerHeight - sc.top + 10) : 12}px`; document.documentElement.style.setProperty('--flight-b', `${Math.round(innerHeight - this.hud.getBoundingClientRect().top + 10)}px`); const oth = this.hud.querySelector('[data-act="other"]'), many = this.on && w.shedding.some((o) => o.from === this.id && !o.gone); oth.hidden = !many; const ot = e === this.el ? 'Watch the dropped stage' : 'Back to the rocket'; if (oth.dataset.k !== ot) { oth.dataset.k = ot; oth.textContent = ot; }
+    const sc = app.settings.scope ? document.getElementById('scope')?.getBoundingClientRect() : null; this.hud.style.bottom = `${sc && sc.top < innerHeight && sc.width ? Math.round(innerHeight - sc.top + 10) : 12}px`; document.documentElement.style.setProperty('--flight-b', `${Math.round(innerHeight - this.hud.getBoundingClientRect().top + 10)}px`); this.choose();
     this.nums.classList.toggle('hot', (e.hot || 0) > 1); this.hud.classList.toggle('auto', !mine);
     this.thrEl.style.setProperty('--t', v.thr || 0); this.thrOut.textContent = `${Math.round((v.thr || 0) * 100)}%`;
     const st = v.st.slice(v.i).map((x, k) => ({ f: x.cap ? x.fuel / x.cap : null, b: x.boost ? x.boost.fuel / x.boost.cap : null, n: v.i + k + 1 })).reverse(), key = st.map((x) => `${x.n}${x.f === null ? '-' : Math.round(x.f * 40)}${x.b === null ? '' : 'b' + Math.round(x.b * 40)}`).join(); if (this.stKey !== key) { this.stKey = key; this.stages.innerHTML = st.map((x) => `<div class="fh-st${x.n === v.i + 1 ? ' on' : ''}"><i>${x.n}</i><span style="--f:${x.f ?? 0}" class="${x.f === null ? 'none' : ''}"></span>${x.b !== null ? `<span style="--f:${x.b}" class="b"></span>` : ''}</div>`).join(''); }
     const next = e !== this.el ? '—' : e.down ? 'Lost' : !s ? '—' : !s.lit && s.Fv > 0 ? (e.phase === 'pad' ? 'Launch' : 'Light the engine') : s.boost ? 'Drop the boosters' : v.i < v.st.length - 1 ? 'Separate the stage' : s.chute && !v.armed ? 'Parachute' : v.armed && !v.open ? 'Parachute is ready' : '—', B = this.hud.querySelector('.fh-stage'); if (B.dataset.k !== next) { B.dataset.k = next; B.textContent = next; } B.disabled = ['Lost', '—', 'Parachute is ready'].includes(next);
-    const O = this.hud.querySelector('[data-act="over"]'), t = mine ? (e.phase === 'pad' && !e.landed ? 'Let it fly itself' : 'Let it land itself') : 'Take over'; if (O.dataset.k !== t) { O.dataset.k = t; O.textContent = t; } const M_ = this.hud.querySelector('[data-act="map"]'), m = this.on ? 'Map' : 'Flight'; if (M_.dataset.k !== m) { M_.dataset.k = m; M_.textContent = m; } if (this.held !== e.hold) this.names(); this.drawDial(e, q);
+    const O = this.hud.querySelector('[data-act="over"]'), t = mine ? (e.phase === 'pad' && !e.landed ? 'Let it fly itself' : 'Let it land itself') : 'Take over'; O.disabled = !!this.el.down; if (O.dataset.k !== t) { O.dataset.k = t; O.textContent = t; } const M_ = this.hud.querySelector('[data-act="map"]'), m = this.on ? 'Map' : 'Flight'; if (M_.dataset.k !== m) { M_.dataset.k = m; M_.textContent = m; } if (this.held !== e.hold) this.names(); this.drawDial(e, q);
   }
   /** Which way it points, against up, and where it goes (green). */
   drawDial(e, q) {
@@ -161,14 +206,27 @@ class Flight {
     S.addEventListener('keydown', (e) => { if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel >= 0 && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); e.stopPropagation(); this.remove(); } });
     S.querySelector('#ws-fly').onclick = () => { this.app.closeSheet('#workshop'); const c = this.comp; if (c) { this.app.resetSim(); this.open(c.id); } }; addEventListener('resize', () => { if (S.classList.contains('open')) this.paint(); });
   }
-  icon(cv, k) { const v = Rocketry.build([{ k, ...Object.fromEntries(Rocketry.ITEMS[k].props.map((p) => [p.key, p.def])), ...(k === 'tank' ? { d: 3, f: 30 } : k === 'boost' ? { f: 25, d: 1.6 } : k === 'sep' || k === 'shield' ? { d: 4 } : k === 'chute' ? { A: 1000 } : {}) }, ...(['fins', 'legs', 'boost'].includes(k) ? [{ k: 'tank', d: k === 'boost' ? 1.6 : 2.4, f: k === 'boost' ? 14 : 14 }] : [])]), L = Math.max(1, Rocketry.length(v)), w = Rocketry.widest(v) * (k === 'legs' ? 2.4 : k === 'fins' ? 1.9 : 1), s = Math.min((['fins', 'boost'].includes(k) ? 62 : 78) / L, 80 / w), c = cv.getContext('2d'); c.translate(48, 48 + (L * s) / 2); c.scale(s, -s); Rocketry.draw(c, v, { px: 2 / s, color: '#ff9500', legs: true }); }
+  icon(cv, k) { const v = Rocketry.build([...(k === 'sep' ? [{ k: 'engine', kind: 'kerovac', n: 1 }] : []), { k, ...Object.fromEntries(Rocketry.ITEMS[k].props.map((p) => [p.key, p.def])), ...(k === 'tank' ? { d: 3, f: 30 } : k === 'boost' ? { f: 25, d: 1.6 } : k === 'sep' || k === 'shield' ? { d: 4 } : k === 'chute' ? { A: 1000 } : {}) }, ...(['fins', 'legs', 'boost'].includes(k) ? [{ k: 'tank', d: k === 'boost' ? 1.6 : 2.4, f: k === 'boost' ? 14 : 14 }] : [])]), L = Math.max(1, Rocketry.length(v)), w = Rocketry.widest(v) * (k === 'legs' ? 2.4 : k === 'fins' ? 1.9 : 1), s = Math.min((['fins', 'boost'].includes(k) ? 62 : 78) / L, 80 / w), c = cv.getContext('2d'); c.translate(48, 48 + (L * s) / 2); c.scale(s, -s); Rocketry.draw(c, v, { px: 2 / s, color: '#ff9500', legs: true }); }
   workshop(c) { this.comp = c; this.items = Rocketry.read(Rocketry.design(c.props)); this.sel = -1; this.gap = null; const S = document.getElementById('workshop'); this.app.openSheet('#workshop'); const P = Object.entries(Rocketry.PRESETS).map(([value, v]) => ({ value, label: v[0] })), host = S.querySelector('#ws-pick'); host.replaceChildren(this.app.dropdown([...P, { value: 'own', label: 'Your own' }], c.props.which, (v) => { if (v !== 'own') { c.props.which = v; this.items = Rocketry.read(Rocketry.PRESETS[v][1]); this.sel = -1; this.app.commit(); this.app.refreshInspector(true); this.refresh(); } })); this.pick = host.firstChild; this.refresh(); requestAnimationFrame(() => this.paint()); }
   /** The design has changed: into the scene (an undo step). */
   keep() { const c = this.comp = this.app.scene.components.find((o) => o.id === this.comp.id) || this.comp; c.props.which = 'own'; c.props.design = Rocketry.write(this.items); this.pick?.setValue?.('own'); this.app.commit(); this.app.refreshInspector(true); this.refresh(); }
   add(k, at) { const it = { k }; for (const p of Rocketry.ITEMS[k].props) it[p.key] = p.def; const near = this.items[clamp(at ?? this.sel, 0, this.items.length - 1)]; const wide = this.items.slice().sort((a, b) => Math.abs(this.items.indexOf(a) - (at ?? this.sel)) - Math.abs(this.items.indexOf(b) - (at ?? this.sel))).find((o) => o.d && o.k !== 'boost'); void near; if (it.d !== undefined && wide && k !== 'boost') it.d = wide.d; const i = at ?? (k === 'chute' || (k === 'cone' && !this.items.some((o) => o.k === 'cone')) ? 0 : this.sel >= 0 ? this.sel + 1 : this.items.length); if (this.items.length >= 40) return; this.items.splice(i, 0, it); this.sel = i; this.keep(); }
   remove() { if (this.sel < 0) return; this.items.splice(this.sel, 1); this.sel = Math.min(this.sel, this.items.length - 1); this.keep(); }
-  /** A part from the list: tapped, it goes under the chosen one; dragged, where it is let go. */
-  dragPart(b, k) { b.addEventListener('pointerdown', (e) => { const x0 = e.clientX, y0 = e.clientY; let ghost = null; const move = (q) => { if (!ghost) { if (Math.hypot(q.clientX - x0, q.clientY - y0) < 8 || (q.pointerType === 'touch' && Math.abs(q.clientY - y0) > Math.abs(q.clientX - x0))) return; ghost = b.firstChild.cloneNode(); ghost.className = 'ws-ghost'; document.body.appendChild(ghost); this.icon(ghost, k); } ghost.style.left = q.clientX + 'px'; ghost.style.top = q.clientY + 'px'; this.gap = this.over(q) ? this.gapAt(q) : null; this.paint(); }, up = (q) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (!ghost) { if (q.type === 'pointerup' && Math.hypot(q.clientX - x0, q.clientY - y0) < 8) this.add(k); return; } ghost.remove(); const g = this.gap; this.gap = null; if (g !== null) this.add(k, g); else this.paint(); }; addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); }); b.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.add(k); }); }
+  /** A part from the list goes on the rocket where it is let go; a tap only says what it is. By touch, hold it for a moment first (or pull it sideways): the list scrolls. */
+  dragPart(b, k) {
+    b.addEventListener('touchmove', (e) => { if (this.held_) e.preventDefault(); }, { passive: false }); b.addEventListener('contextmenu', (e) => e.preventDefault());
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button) return; const x0 = e.clientX, y0 = e.clientY, touch = e.pointerType === 'touch'; let ghost = null, gone = false;
+      const lift = (q) => { this.held_ = true; ghost = b.firstChild.cloneNode(); ghost.className = 'ws-ghost'; document.body.appendChild(ghost); this.icon(ghost, k); place(q); }, place = (q) => { ghost.style.left = q.clientX + 'px'; ghost.style.top = q.clientY + 'px'; this.gap = this.over(q) ? this.gapAt(q) : null; this.paint(); };
+      const timer = touch ? setTimeout(() => { if (!gone && !ghost) { lift(e); try { navigator.vibrate?.(8); } catch { /* ignore */ } } }, 260) : 0;
+      const move = (q) => { if (q.pointerId !== e.pointerId) return; if (ghost) { place(q); return; } const dx = Math.abs(q.clientX - x0), dy = Math.abs(q.clientY - y0); if (Math.hypot(dx, dy) < 8) return; if (touch && dy > dx) { clearTimeout(timer); gone = true; return; } if (!gone) lift(q); };
+      const up = (q) => { if (q.pointerId !== e.pointerId) return; clearTimeout(timer); this.held_ = false; removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (!ghost) { if (q.type === 'pointerup' && !gone) this.tell(k); return; } ghost.remove(); const g = q.type === 'pointerup' ? this.gap : null; this.gap = null; if (g !== null) this.add(k, g); else this.paint(); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.add(k); });
+  }
+  /** What a part in the list is for. */
+  tell(k) { this.sel = -1; this.about = k; this.refresh(); this.about = null; }
   over(e) { const r = this.cv.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; }
   under(e) { const r = this.cv.getBoundingClientRect(), y = e.clientY - r.top, x = e.clientX - r.left; let best = -1, d = 12; for (const [i, a, b, l, m] of this.spots || []) { if (x < l - 6 || x > m + 6) continue; const q = y < a ? a - y : y > b ? y - b : 0; if (q < d || (q === 0 && d === 0 && b - a < 20)) { d = q; best = i; } } return best; }
   /** Between which two parts a height on the picture is: the number of the one beneath. */
@@ -180,10 +238,10 @@ class Flight {
   }
   refresh() {
     const S = document.getElementById('workshop'), app = this.app, box = S.querySelector('#ws-values'), it = this.items[this.sel], esc = escapeHtml; this.paint(); box.innerHTML = '';
-    const head = document.createElement('h3'); head.textContent = it ? Rocketry.ITEMS[it.k].name : 'The part you choose'; box.appendChild(head); const g = document.createElement('div'); g.className = 'group ws-props'; box.appendChild(g);
+    const head = document.createElement('h3'); const about = !it && this.about ? Rocketry.ITEMS[this.about] : null; head.textContent = it ? Rocketry.ITEMS[it.k].name : about ? about.name : 'The part you choose'; box.appendChild(head); const g = document.createElement('div'); g.className = 'group ws-props'; box.appendChild(g);
     if (it) { const T = Rocketry.ITEMS[it.k], v = Rocketry.build(this.items), own = v.st.flatMap((s) => s.items).find((q) => q.from === this.sel); const p0 = document.createElement('p'); p0.className = 'note'; p0.textContent = T.desc; g.appendChild(p0); for (const p of T.props) { const set = (x) => { it[p.key] = x; this.keep(); }; app.row(g, p.label, p.type === 'select' ? app.dropdown(p.options.map((o) => ({ value: o, label: p.names[o] })), it[p.key], set) : app.numberInput(it[p.key], p.unit, set, { min: p.min, max: p.max, int: p.type === 'int' })); } const w = app.row(g, 'Weighs, with its fuel', document.createElement('span')); w.lastChild.className = 'ival'; w.lastChild.textContent = fmtQ(T.mass(own) + (it.k === 'tank' ? it.f : it.k === 'boost' ? it.n * it.f : 0), 't'); if (it.k === 'engine') { const E = Rocketry.ENGINES[it.kind], q = app.row(g, 'Thrust, at the ground and in space', document.createElement('span')); q.lastChild.className = 'ival'; q.lastChild.textContent = `${fmtQ(E[1] * it.n, 'kN')} · ${fmtQ(E[2] * it.n, 'kN')}`; }
       app.actions(g, [['back', 'Up', () => { if (this.sel > 0) { const a = this.items; [a[this.sel - 1], a[this.sel]] = [a[this.sel], a[this.sel - 1]]; this.sel--; this.keep(); } }], ['chevron', 'Down', () => { if (this.sel < this.items.length - 1) { const a = this.items; [a[this.sel + 1], a[this.sel]] = [a[this.sel], a[this.sel + 1]]; this.sel++; this.keep(); } }], ['close', 'Delete', () => this.remove(), 'danger']]); }
-    else { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Click a part of the rocket to change it, drag it to move it. Tap a part in the list, or drag it where it is to go. Each separator ends a stage.'; g.appendChild(p); }
+    else for (const t of [...(about ? [about.desc] : []), about ? 'Drag it onto the rocket, to where it is to go.' : 'Drag parts from the list onto the rocket. Click one on the rocket to change it, drag it to move it. Each separator ends a stage.']) { const p = document.createElement('p'); p.className = 'note'; p.textContent = t; g.appendChild(p); }
     // what each stage can do
     const v = Rocketry.build(this.items), L = Rocketry.phases(v), e = app.world?.els?.get(this.comp.id), g0 = e?.main ? e.main.mu / e.main.R ** 2 : 9.80665, air = !e?.main || e.main.rho > 0.1, total = L.reduce((s, o) => s + o.dv, 0), T = S.querySelector('#ws-stages');
     const ground = this.comp.props.start === 'ground';      // (one that starts up there need not lift itself)
