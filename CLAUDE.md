@@ -66,6 +66,9 @@ Check a word taken from Circuit Lab before using it: there "Ground" is electrica
   flight only through `change` in `js/space.js`, which casts what comes off as another craft. `js/space.js` flies them, `js/flight.js` shows them (and spacecraft) from beside and passes on the controls, `js/flightdeck.js` has the instruments, `js/workshop.js` the workshop (all three are one class, `Flight`:
   a name used in one is taken in the others). After a change of an engine, a part or the guidance, every preset must still reach its orbit
   or land (`tests/space.js`), and “Launch, then to the Moon” its Moon: its plan's angle and speed depend on the rocket.
+- The state of a space scene is `SpaceWorld.save`/`restore` (a file's `state`, text; `KEEP` lists what is kept of each): what comes from a file is checked there, nothing else is taken. A new
+  value that a flight needs to go on goes into `KEEP`. `js/timeline.js` keeps the marks (`past`), the window for going back, and what a file gets. Links go without the state.
+- With rockets on their way the scene is not reset by a new or changed rocket (`KINDS.space.follows`): one put on its pad later has `born` (s) and `side` (m).
 - What lies on a planet's ground or hangs in its air (smoke, wrecks, pads) is kept as an angle on the planet that turns (`turnRate`), never as a place: the ground moves at 465 m/s.
 - A scene with `frame`/`turn` set can be watched from outside (`outside`); every path is kept both ways (`trail`, `trail2`).
 - Fields: `js/fieldsolve.js` knows no parts. A grid's lines go through the edges of what is drawn; check a change with the capacitances, inductances and forces of the tests.

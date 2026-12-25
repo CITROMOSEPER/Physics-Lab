@@ -50,6 +50,8 @@ plain scripts, so it opens straight from disk and can be served as it is.
   - *Flown* by themselves into orbit, to the Moon, down to a landing or to another craft, or by you, from beside the rocket or on the map: throttle, turning, steering jets, stages, or
     a click on a part. Tanks that touch share their fuel; between others it is pumped, which moves the weight. The air pushes and heats: without a heat shield one burns up.
   - *Several at once*: they collide, break, meet and dock. A meeting is planned for you, or flown all the way, from the ground to the station.
+  - *A game that goes on*: build and launch one rocket after another while the others fly, up to a space station. The way back asks where to: the last launch, the last event, a set time or
+    the start, and says what would be deleted. A saved scene keeps all of it, and goes on where it was.
   - *Cheats* in the board's side panel: endless fuel, no air resistance, no heat, unbreakable.
   - Dropped stages fall, burn up or land again, and each can be watched. The instruments can be hidden (N), time runs faster on a press, and a landing or a crash ends with a report.
   - *Follow* any body or spacecraft, and the view stays with it.

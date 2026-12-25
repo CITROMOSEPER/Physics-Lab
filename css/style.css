@@ -1089,6 +1089,18 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 .ws-h small { flex: 1; font-size: 0.71875rem; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink-2); }
 .ws-h .pill-btn { height: 28px; font-size: 0.75rem; padding: 0 12px; text-transform: none; letter-spacing: 0; }
 #ws-order { padding: 4px 8px; }
+#rewind .sheet { max-width: 460px; }
+#rewind .mi.rw { display: flex; width: 100%; }
+.rw { align-items: center; gap: 12px; padding: 10px 12px; height: auto; text-align: start; }
+.rw svg { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rw span { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.rw small { color: var(--ink-2); }
+.rw-warn, .rw small.rw-warn { color: #ff3b30; font-size: 0.75rem; }
+#rw-set { padding: 14px; display: grid; gap: 12px; }
+#rw-track { position: relative; width: 100%; height: 34px; cursor: ew-resize; }
+#rw-track i { position: absolute; top: 5px; bottom: 5px; width: 4px; margin-inline-start: -2px; border-radius: 2px; background: #30b553; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7); pointer-events: none; }
+#rw-track i.launch { background: #ff9500; }
+.rw-row { display: flex; gap: 10px; } .rw-row .field { flex: 1; min-width: 0; margin: 0; }
 .st-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 3px 6px; border-radius: 12px; }
 .st-row b { width: 18px; text-align: center; font-size: 0.8125rem; }
 .st-row > div { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }

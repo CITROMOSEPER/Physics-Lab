@@ -72,7 +72,7 @@ class Flight {
       if (b.gone) continue; const [x, y] = at(b.X, b.Y), a = b === P ? 1 - k0 : 1; if (a < 0.02 || Math.abs(x) > 1e5 || Math.abs(y) > 1e5) continue; const S = z * w.unit; ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.rotate(B - Math.PI / 2); ctx.scale(S, S); TYPES[b.c.type].draw({ ctx, lw: 1.5 / S, on: '#0a84ff', fg: '#fff', bare: b === P }, b.c, [[0, 0]], b); ctx.restore();
     }
     this.scenery(ctx, W, H, P, a0, spin, at, z, q);
-    for (const o of w.small) if (o.c.type === 'rocket' && o.site?.on === P) this.launchPad(ctx, o, P, spin, at, z, o.id === this.home);
+    for (const o of w.small) if (o.c.type === 'rocket' && o.site?.on === P && (o.id === this.home || (o.phase === 'pad' && !o.landed && !o.gone))) this.launchPad(ctx, o, P, spin, at, z, o.id === this.home);
     this.smokes(ctx, w, P, spin, at, z, q);
     { const T = me.target && w.one(me.target); if (T && T !== e && T.main === P && !T.gone) this.path(ctx, w, T, at, '#30d158'); } if (L * z < 60) this.path(ctx, w, e, at);
     // the other rockets and the pieces that have dropped off
@@ -227,6 +227,16 @@ class Flight {
     if (!h.p || !Rocketry.ACTS[h.p.k]) return false; if (!this.mine) { this.act('stage'); return true; } if (!app.running) app.setRunning(true); app.world.use(me, h.p.id); this.update(true); app.editor.dirty = true; return true;
   }
   does(p) { const a = Rocketry.ACTS[p.k]; return a === 'light' ? (p.on && p.k === 'engine' ? 'Switch this engine off' : 'Light this engine') : a === 'split' ? 'Let go here' : a === 'arm' ? 'Parachute' : a === 'bare' ? 'Open the fairing' : a === 'undock' ? 'Undock' : p.out ? 'Fold it in' : 'Let it out'; }
+  /** One more rocket while all else goes on: it is put on the launch pad (beside what still stands there), and into the workshop. */
+  another(like = this.part) {
+    const app = this.app, w = app.world, L = app.flights; if (!w?.t) { this.workshop(like); return; } like = like?.type === 'rocket' ? like : L[L.length - 1]; const pad = L.find((c) => c.props.start === 'ground'), e = (pad && w.els.get(pad.id)) || this.el || w.els.get(like?.id), P = (pad && e?.site?.on) || e?.main || w.big[0]; if (!P) return; app.setRunning(false);
+    const [x, y] = pad ? [pad.x, pad.y] : [P.c.x, P.c.y - P.R / w.unit], old = like?.props || defaultProps('rocket'), c = { id: uid(), type: 'rocket', x, y, rot: 0, name: app.nextName('rocket'), props: { ...defaultProps('rocket'), ...old, start: 'ground', born: w.t, side: 0, plan: '', wait: 0, pilot: ['orbit', 'dock'].includes(old.pilot) ? old.pilot : 'hand', target: '' } }; const far = w.small.filter((o) => o.veh?.ctrl && !o.gone && !o.down && o.main === P && o.phase !== 'pad' && o.c.type === 'rocket').sort((a, b) => b.veh.M - a.veh.M)[0]; if (far) c.props.target = far.id;
+    c.props.side = this.room(c, P); app.scene.components.push(c); app.commit(true); this.id = c.id; this.watch = null; this.workshop(c); app.toast(`${c.name} stands on the launch pad`, null, null, 3500);
+  }
+  /** How many metres beside the pad there is room for it: at best on the pad itself. */
+  room(c, P) {
+    const w = this.app.world, s = this.drawn({ p: c.props }), a0 = Math.atan2(-c.y * w.unit - (-P.c.y * w.unit), c.x * w.unit - P.c.x * w.unit), on = w.small.filter((o) => o.veh && !o.gone && o.phase === 'pad' && o.pad.on === P && o.id.split('/')[0] !== c.id).map((o) => { const m = Math.atan2(Math.sin(a0 - o.pad.a), Math.cos(a0 - o.pad.a)) * P.R; return [m + o.veh.box[0] - o.veh.cx, m + o.veh.box[2] - o.veh.cx]; }); for (let i = 0; i < 400; i++) { const m = (i % 2 ? -1 : -1) * i * 3; if (on.every(([l, r]) => m + s.right + 8 < l || m + s.left - 8 > r)) return m; } return 0;
+  }
   /** Chooses what it is to meet. */
   aimAt(id) { const e = this.el, c = this.part; if (!e?.veh) return; e.target = id || null; e.met = null; e.berthed = false; if (c && e.c.id === c.id) c.props.target = id && !id.includes('/') ? id : ''; if (id) this.tab = 'target'; this.app.world.ahead = null; this.update(true); this.app.editor.dirty = true; }
   /** A probe: its body, two wings of solar cells, a dish and an engine. */

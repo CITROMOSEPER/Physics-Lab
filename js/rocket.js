@@ -168,6 +168,22 @@ const Rocketry = (() => {
     for (const g of v.tanks) g.keep = 0; const free = groupsOf(v.parts, v.joints, (j) => SEPS.has(by.get(j.a)?.k) || SEPS.has(by.get(j.b)?.k)); for (const L of free) { const k = Math.max(0, ...L.filter((p) => p.k === 'legs').map((p) => p.keep)) / 100; if (k) for (const p of L) if (p.k === 'tank') v.tanks[p.pool].keep = k; }
   }
   const feedKind = (v, g) => v.parts.filter((e) => e.k === 'engine' && e.feed.includes(g.i)).sort((a, b) => ENGINES[b.kind][2] * b.n - ENGINES[a.kind][2] * a.n)[0]?.kind;
+  /* A craft as it is at a moment, for a file: plain numbers and names, and nothing that can be worked out again. */
+  const HAS = ['x', 'y', 'r', 'w', 'h', 'fuel', 'cap', 'rho', 'full', 'hot', 'burnt', 'open', 'openAt', 'roll'], IS = ['flip', 'on', 'out', 'armed'], fine = (x) => +x.toPrecision(10);
+  function pack(v) {
+    const one = (p) => { const q = { id: p.id, k: p.k }; for (const k of HAS) if (Number.isFinite(p[k]) && p[k] !== 0) q[k] = fine(p[k]); for (const k of IS) if (p[k]) q[k] = 1; for (const T of ITEMS[p.k].props) if (p[T.key] !== T.def) q[T.key] = p[T.key]; if (p.own) q.own = p.own; return q; };
+    return { p: v.parts.map(one), j: v.joints.map((j) => [j.a, j.b, j.ea, j.eb, fine(j.len || 0), j.dock ? 1 : 0]), s: v.stages, n: v.next, t: fine(v.thr || 0), a: v.armed ? 1 : 0, al: v.alone ? 1 : 0, ...(v.home ? { h: v.home } : {}) };
+  }
+  /** Back from a file. Only what it knows, within limits; null when it makes no sense. */
+  function unpack(d) {
+    if (!d || !Array.isArray(d.p) || d.p.length > 4 * MOST) return null; const parts = [], ids = new Set(), name = (x) => (typeof x === 'string' && x.length <= 64 ? x : undefined);
+    for (const q of d.p) {
+      if (!q || !Object.hasOwn(ITEMS, q.k) || !Number.isInteger(q.id) || q.id < 0 || ids.has(q.id)) continue; const T = ITEMS[q.k], p = { k: q.k, id: q.id }; ids.add(q.id); for (const k of HAS) { const x = +q[k]; if (Number.isFinite(x)) p[k] = clamp(x, -1e9, 1e12); } p.x ??= 0; p.y ??= 0; p.r ??= 0; p.w = clamp(p.w ?? T.w, 0.01, 200); p.h = clamp(p.h ?? T.h, 0.01, 200); for (const k of IS) p[k] = !!q[k];
+      for (const P of T.props) { const x = q[P.key]; p[P.key] = x === undefined ? P.def : P.type === 'select' ? (P.options.includes(x) ? x : P.def) : Number.isFinite(+x) ? clamp(P.type === 'int' ? Math.round(+x) : +x, P.min, P.max) : P.def; } if (p.k === 'tank' || p.k === 'srb') { p.cap = Math.max(0, p.cap || 0); p.fuel = clamp(p.fuel || 0, 0, p.cap); } if (p.k === 'tank') p.rho = clamp(p.rho || 1.03, 0.01, 20); p.open ??= 0; p.hot ??= 0; const own = name(q.own); if (own) p.own = own; parts.push(p);
+    }
+    if (!parts.length) return null; const J = (Array.isArray(d.j) ? d.j : []).filter((j) => Array.isArray(j) && ids.has(j[0]) && ids.has(j[1]) && j[0] !== j[1]).slice(0, 4000).map(([a, b, ea, eb, len, dock]) => ({ a, b, ea: +ea || 0, eb: +eb || 0, len: +len || 0, ...(dock ? { dock: true } : {}) }));
+    const v = { parts, joints: J, stages: (Array.isArray(d.s) ? d.s : []).slice(0, 200).map((g) => (Array.isArray(g) ? g.filter((i) => ids.has(i)) : [])), next: clamp(Math.round(+d.n || 0), 0, 200), thr: clamp(+d.t || 0, 0, 1), rcs: true, armed: !!d.a, alone: !!d.al }; const home = name(d.h); if (home) v.home = home; const n = v.stages.length, keep = v.stages.slice(); settle(v); v.stages = keep.map((g) => g.filter((i) => v.by.has(i))); void n; return v;
+  }
   /** After its parts have changed: what is joined to what, what is under a fairing, how large it is. */
   function settle(v) {
     shareOut(v); const F = v.parts.filter((p) => p.k === 'fairing'), root = rootOf(v.parts, v.home); v.root = root; v.ctrl = !!root; v.face = root ? (root.r * RAD) : 0; v.air = new Map();
@@ -371,5 +387,5 @@ const Rocketry = (() => {
     'In space': [['dock', {}], ['rcs', {}], ['solar', {}], ['sat', { w: 3, h: 2.6 }], ['sat', { w: 2.6, h: 4.2, kind: 'scope' }], ['sat', { w: 4.2, h: 5.6, kind: 'module' }], ['sat', { w: 2.8, h: 1.6, kind: 'rover' }], ['truss', {}]],
   };
   const design = (p) => (p.which === 'own' ? p.design : (PRESETS[p.which] || PRESETS.two)[1]);
-  return { ENGINES, ITEMS, PRESETS, SHELF, ACTS, SIZE, MOST, G0, RAD, fresh, read, write, build, crafts, craftOf, clone, settle, weigh, mass, length, widest, outline, joints, facing, joined, joinAll, groupsOf, portOf, turn, holds, usable, pump, fed, lit, engine, push, burn, lasts, act, fire, part, due, suggest, advice, phases, plan, flow, mach, canopy, area, draw, drawPart, put, layered, trace, bunch, design };
+  return { ENGINES, ITEMS, PRESETS, SHELF, ACTS, SIZE, MOST, G0, RAD, fresh, read, write, build, crafts, craftOf, clone, settle, weigh, mass, length, widest, outline, joints, pack, unpack, facing, joined, joinAll, groupsOf, portOf, turn, holds, usable, pump, fed, lit, engine, push, burn, lasts, act, fire, part, due, suggest, advice, phases, plan, flow, mach, canopy, area, draw, drawPart, put, layered, trace, bunch, design };
 })();

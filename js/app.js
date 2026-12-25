@@ -165,15 +165,16 @@ class App {
   }
 
   /** The scene as a file object. images: include the pictures' data. */
-  serialize({ images = true, scope = true } = {}) {
+  serialize({ images = true, scope = true, state = true } = {}) {
     const c = this.scene;
     const out = {
       v: this.kind.v, app: 'physicslab', ...(this.scene.kind !== 'mechanics' ? { kind: this.scene.kind } : {}), title: this.shownTitle(), created: new Date(c.created || Date.now()).toISOString(),
       board: isSheet(c.board) ? { kind: 'sheet', name: c.board.name, orient: c.board.orient, offPage: c.board.offPage, ...(c.board.name === 'Custom' ? { pw: c.board.pw, ph: c.board.ph } : {}) } : { kind: 'infinite' },
-      components: c.components.map((o) => this.plain('c', o)),
+      components: c.components.filter((o) => state || !(o.type === 'rocket' && o.props.born > 0)).map((o) => this.plain('c', o)),
       pictures: c.pictures.map((o) => this.plain('p', o)),
       settings: { ...c.settings },
     };
+    if (state) Object.assign(out, this.gameFile());            // (how far it has come: js/timeline.js. Not in a link, which would be too long)
     if (scope) out.scope = this.scope.serialize();
     const keys = new Set(c.pictures.map((p) => p.img));
     if (images && keys.size) {
@@ -223,7 +224,7 @@ class App {
     this.kindChanged();
     this.setRunning(false);
     this.recompile();
-    this.flight?.check();
+    this.flight?.check(); this.takeUp(data, !fit);
     this.scope.load(scope ?? data.scope);
     if (this.scope.traces.length && !this.settings.scope && !NARROW()) this.toggleScope(true);
     this.scope.clear();
@@ -253,10 +254,10 @@ class App {
     const was = this.net, key = this.shapeKey();
     let net;
     try { net = this.lab ? buildLab(this.scene) : this.optics ? buildOptics(this.scene) : buildWorld(this.scene); } catch (e) { console.error('building the mechanics', e); net = { world: new World().ready(), els: new Map(), joints: [], meets: [], errors: [{ msg: `This can’t be worked out: ${e.message}`, places: [] }], comps: [] }; }
-    net.key = key;
+    net.key = key; if (net.world.save) net.world.onLaunch = (e) => this.mark('launch', { id: e.id, n: this.nameOf(e) });
     const free = this.optics || this.lab?.free;
     if (was && was.world.t > 0 && !free) {
-      if (was.key === key) net.world.copyState(was.world);
+      if (was.key === key || this.lab?.follows?.(was.key, key)) net.world.copyState(was.world);
       else { this.setRunning(false); this.trails.clear(); this.scope?.clear(); this.stepAcc = 0; }
     } else if (this.running && was && was.key !== key) this.setRunning(false);
     this.net = net;
@@ -859,7 +860,7 @@ class App {
       if (w.error) { this.setRunning(false); this.renderErrors(); break; }
       if (got < (T / n) * 0.999) break;
     }
-    if (w.news) { w.news = false; this.renderErrors(); }
+    this.keepTime(); if (w.news) { w.news = false; this.renderErrors(); }
     return done;
   }
   runSteps(n) {
@@ -889,7 +890,7 @@ class App {
   /* ---------- the hand: pulling on a part while it moves ---------- */
   /** Takes hold of a part at a spot. False when it can't be pulled (and says why, when that helps). */
   grab(c, wx, wy) {
-    if (!this.running) { this.toast('It has moved: go back to the start to build on it', 'Reset', () => this.resetSim(), 5000); return false; }
+    if (!this.running) { this.toast('It has moved: go back to the start to build on it', 'Reset', () => this.askReset(), 5000); return false; }
     const el = this.elOf(c), b = el?.body || el?.ends.find((p) => p?.b)?.b;
     if (!b || b.fixed) return false;
     const [x, y] = toWorldXY(wx, wy);
@@ -904,7 +905,7 @@ class App {
     if (on && this.world?.error) { this.net = null; this.trails.clear(); this.scope.clear(); this.recompile(); }
     if (on !== this.running) this.editor?.drag && ['move', 'joint', 'grip', 'turn'].includes(this.editor.drag.kind) && this.editor.abandon();
     this.running = !!on;
-    if (!on) this.letGo?.();
+    if (!on) { this.letGo?.(); if (this.underway) this.autosave(); }
     document.body.classList.toggle('moving', !this.atStart);
     const b = $('#btn-run');
     b.innerHTML = on ? ICONS.pause : ICONS.play;
@@ -918,7 +919,7 @@ class App {
 
   /** Back to the start, as it was built, to build on. */
   resetSim() {
-    this.net = null; this.stepAcc = 0;
+    this.net = null; this.stepAcc = 0; this.past = []; this.heard = null; this.wreck = null;
     this.trails.clear();
     this.scope.clear();
     this.setRunning(false);
@@ -1034,7 +1035,7 @@ class App {
     $('#btn-undo').onclick = () => this.undo();
     $('#btn-redo').onclick = () => this.redo();
     ic('#btn-step', 'step').onclick = () => this.stepOnce();
-    ic('#btn-reset', 'reset').onclick = () => this.resetSim();
+    ic('#btn-reset', 'reset').onclick = () => this.askReset();
     $('#btn-bench').onclick = () => this.openBench();
     ic('#btn-scope', 'scope').onclick = () => this.toggleScope();
     ic('#btn-inspector', 'inspector').onclick = () => this.togglePanel();
@@ -1057,7 +1058,7 @@ class App {
     let named = '';
     title.addEventListener('focus', () => { named = this.title; });
     title.addEventListener('blur', () => { title.value = this.shownTitle(); if (this.title !== named) this.changed(); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.quietSave(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.quietSave(); if (this.underway) this.autosave(0); } });
     title.addEventListener('focus', () => title.select());
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') title.blur(); e.stopPropagation(); });
     let wide = innerWidth;
@@ -1743,6 +1744,7 @@ class App {
   /** Start putting down parts of a type. sticky: one at every tap or click until cancelled. */
   startPlacing(type, sticky) {
     if (!TYPES[type]) return;
+    if (this.underway && !TYPES[type].annotation) { if (type === 'rocket') this.flight.another(); else this.toast('Building goes on at the start', 'Rewind…', () => this.askReset(), 5000); return; }
     if (!this.atStart && !TYPES[type].annotation && !TYPES[type].fill) this.resetSim();                // (things are built at the start; a note can be put down any time, and a material poured in)
     this.editor.startPlacing(type);
     this.editor.placing.sticky = !!sticky;
@@ -2687,7 +2689,7 @@ class App {
   }
   async renderShare() {
     let code = '';
-    try { code = await Share.encode(this.serialize({ images: false })); } catch (e) { console.warn(e); }
+    try { code = await Share.encode(this.serialize({ images: false, state: false })); } catch (e) { console.warn(e); }
     const room = Live.code();
     const url = Share.link(code, room);
     $('#share-link').value = url;
@@ -3045,7 +3047,7 @@ class App {
         case '/': e.preventDefault(); this.toggleSearch(); return;
         case 'Enter': { if (ed.placing?.path?.length > 2) { e.preventDefault(); ed.finishOutline(ed.placing.path); return; } const { comps } = this.selectedItems(); if (comps.length === 1) { e.preventDefault(); this.editComponent(comps[0]); } return; }
         case '.': this.stepOnce(); return;
-        case '0': this.resetSim(); return;
+        case '0': this.askReset(); return;
       }
       const place = (type) => this.startPlacing(type, true);
       const opt = this.optics && { b: 'splitter', p: 'polarizer', w: 'wave', k: 'crystal', a: 'screen', n: 'lens', c: 'cuvette', d: 'detector', q: 'laser' }[k];
@@ -3225,11 +3227,11 @@ class App {
   /* ================= persistence ================= */
 
   saveSettings() { try { localStorage.setItem(LS_SETTINGS, JSON.stringify(this.settings)); } catch { /* ignore */ } }
-  autosave() {
+  autosave(soon = 400) {
     clearTimeout(this.saveT);
     this.saveT = setTimeout(() => {
       Store.kv.set('autosave', { file: this.serialize(), refPath: WB.gallery.refPath ? WB.gallery.refPath() : null, unsaved: this.unsaved });
-    }, 400);
+    }, soon);
   }
   async load() {
     const p = Share.parseHash(location.hash);
@@ -3498,7 +3500,7 @@ function isDarkColor(c) {
   return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 128;
 }
 
-Object.defineProperties(App.prototype, Object.getOwnPropertyDescriptors(NovaMixin));
+Object.defineProperties(App.prototype, Object.getOwnPropertyDescriptors(NovaMixin)); Object.defineProperties(App.prototype, Object.getOwnPropertyDescriptors(TimeMixin));
 window.app = new App();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});        // offline support (not while developing locally)

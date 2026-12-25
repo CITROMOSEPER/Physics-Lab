@@ -37,6 +37,8 @@
   // at a height in km, when a body is so many degrees ahead), which way (forward, back, outward, inward, into a circle), how much (km/s).
   const WHEN = { t: 'After a time', near: 'At the nearest point', far: 'At the farthest point', h: 'At a height', ahead: 'Angle to a body', close: 'Nearest to a craft' };
   const WAY = { f: 'Forward', b: 'Backward', o: 'Outward', i: 'Inward', c: 'Into a circle', m: 'As fast as that craft' };
+  /* What is kept of each in a saved state: numbers, names, and yes or no. */
+  const KEEP = { num: ['X', 'Y', 'VX', 'VY', 'm', 'mu', 'R', 'dv', 'th', 'w', 'hot', 'qmax', 'left', 'next', 't0', 'orbitAt', 'drive', 'letAt', 'apart', 'off', 'touch', 'hit', 'vc'], str: ['hold', 'phase', 'auto', 'target', 'met', 'docked', 'letGo'], is: ['landed', 'braking', 'leaving', 'berthed', 'gone', 'own'] };
   /** Does it fly itself up from the ground? (Also one that is to dock: first into an orbit, then on to the other one.) */
   const RISES = (p) => p.pilot === 'orbit' || p.pilot === 'dock';
   function readPlan(text) {
@@ -67,7 +69,7 @@
       this.big = all.filter((e) => MASSIVE.has(e.c.type)); this.small = all.filter((e) => ['craft', 'rocket', 'comet'].includes(e.c.type)); this.move = [...this.big, ...this.small];
       this.dust = []; this.h = 0; this.hits = 0; this.shedding = [];
       for (const e of this.big) { Object.assign(e, bodyOf(e.c)); e.mu = G * e.m; }
-      for (const e of this.small) if (e.c.type === 'rocket') { const V = Rocketry.crafts(Rocketry.read(Rocketry.design(e.p))); e.veh = V[0] || Rocketry.craftOf([], [], []); e.twins = V.slice(1); Object.assign(e, { th: Math.PI / 2, w: 0, turnTo: 0, hold: 'f', phase: 'fly', hot: 0, qmax: 0, cda: 0, cla: 0, mom: 0, target: e.p.target || '' }); }
+      for (const e of this.small) if (e.c.type === 'rocket') { const V = Rocketry.crafts(Rocketry.read(Rocketry.design(e.p))); e.veh = V[0] || Rocketry.craftOf([], [], []); e.twins = V.slice(1); Object.assign(e, { th: Math.PI / 2, w: 0, turnTo: 0, hold: 'f', phase: 'fly', hot: 0, qmax: 0, cda: 0, cla: 0, mom: 0, target: e.p.target || '', built: `${Rocketry.design(e.p)}|${e.p.side || 0}` }); }
       this.move.forEach((e, i) => { e.i = i; [e.X, e.Y] = [e.c.x * this.unit, -e.c.y * this.unit]; e.VX = e.VY = 0; e.dv = 0; e.trail = []; });
       this.home = new Map(this.big.map((e) => [e, null]));
       this.start();
@@ -112,7 +114,7 @@
           x /= m; y /= m; vx /= m; vy /= m;
           const dx = e.X - x, dy = e.Y - y, d = Math.hypot(dx, dy) || 1, mu = G * (m + (e.m || 0)), s = e.p.dir === 'cw' ? -1 : 1;
           e.vc = Math.sqrt(mu / d);
-          if (e.veh && e.p.start === 'ground') { this.pad(e, P); continue; }
+          if (e.veh && e.p.start === 'ground') { this.pad(e, P, Math.atan2(e.Y - P.Y, e.X - P.X) - (e.p.side || 0) / P.R); continue; }
           if (e.p.start === 'speed') { this.own(e, P); continue; }
           if (e.p.start === 'still') { e.VX = P.VX; e.VY = P.VY; continue; }
           let v = Math.sqrt((mu * (1 + (e.p.at === 'far' ? -1 : 1) * (e.p.e || 0))) / d);
@@ -176,10 +178,10 @@
     told(e, what, more) { (this.happened ||= []).push({ id: e.id, what, t: this.t, ...more }); if (this.happened.length > 60) this.happened.shift(); }
     /** The next stage: whatever its parts are for. */
     stage(e) {
-      const v = e.veh; if (!v || e.down || !v.stages[v.next]) return null; this.ahead = null; const E = this.change(e, (u) => Rocketry.fire(u)); this.did(e, E); return E;
+      const v = e.veh; if (!v || e.down || !v.stages[v.next]) return null; if (e.phase === 'pad') this.onLaunch?.(e); this.ahead = null; const E = this.change(e, (u) => Rocketry.fire(u)); this.did(e, E); return E;
     }
     /** One part does what it is for, by itself. */
-    use(e, id) { const v = e.veh, p = v?.by.get(id); if (!p || e.down) return null; this.ahead = null; const E = this.change(e, (u) => Rocketry.act(u, [id], p.k === 'engine' || p.k === 'srb' ? !p.on || p.k === 'srb' : undefined)); this.did(e, E); return E; }
+    use(e, id) { const v = e.veh, p = v?.by.get(id); if (!p || e.down) return null; if (e.phase === 'pad' && (p.k === 'engine' || p.k === 'srb')) this.onLaunch?.(e); this.ahead = null; const E = this.change(e, (u) => Rocketry.act(u, [id], p.k === 'engine' || p.k === 'srb' ? !p.on || p.k === 'srb' : undefined)); this.did(e, E); return E; }
     did(e, E) { if (!E) return; if (E.lit) { if (!e.veh.thr) e.veh.thr = 1; this.told(e, 'light'); } if (E.away?.length) { this.told(e, 'drop', { n: E.away.length }); e.puffs = { at: performance.now(), L: E.at || [] }; } if (E.bare?.length) this.told(e, 'open_'); if (E.armed) this.told(e, 'chute'); if (E.out && e.phase === 'pad') this.stand(e); }
     /** Engines on: the next stages, until something burns. */
     light(e, thr = 1) { const v = e.veh; v.thr = thr; for (let i = 0; i < 9 && !Rocketry.lit(v).length && v.stages[v.next] && !v.stages[v.next].some((q) => Rocketry.ACTS[v.by.get(q)?.k] === 'arm'); i++) { this.stage(e); v.thr = thr; } }
@@ -394,7 +396,7 @@
         if (this.halt) { this.halt = false; if (this.paced) break; }              // (an engine has been lit: from here on more slowly)
         let most = end - this.t; plan = this.small.filter((e) => e.c.type !== 'comet');
         for (const e of plan) {
-          if (e.phase === 'pad' && !e.gone && !e.landed && RISES(e.p) && !e.auto) { const w = Math.max(0, e.p.wait * 60 - this.t); if (w <= 0) { if (!Rocketry.lit(e.veh).length) this.halt = true; this.light(e); } else most = Math.min(most, w); }
+          if (e.phase === 'pad' && !e.gone && !e.landed && RISES(e.p) && !e.auto) { const w = Math.max(0, e.p.wait * 60 + (e.p.born || 0) - this.t); if (w <= 0) { if (!Rocketry.lit(e.veh).length) this.halt = true; this.light(e); } else most = Math.min(most, w); }
           const b = this.waiting(e); if (b && b.w === 't') { const w = e.t0 + b.v - this.t; if (w <= 1e-6) { this.ignite(e, b); continue; } most = Math.min(most, w); }
         }
         most = this.closing(most); const watch = plan.filter((e) => { const b = this.waiting(e); return b && b.w !== 't'; }).map((e) => [e, this.waiting(e), this.sign(e, this.waiting(e))]);
@@ -600,15 +602,43 @@
         if (this.seenBy) add(e.trail2 ||= [], ...(this.out ? this.toBoard(e.X, e.Y, ...this.seenBy) : this.toBoard(e.X, e.Y, null)));      // (and as it looks the other way: one may change over)
       }
     }
+    /* ----- the state of it all, for a file and for going back in time ----- */
+    save(full = false) {
+      const n = (x) => (Number.isInteger(x) ? x : +x.toPrecision(13)), at = (q) => q && { on: q.on.id, a: n(q.a), ...(q.tilt ? { tilt: n(q.tilt) } : {}), ...(q.t !== undefined ? { t: n(q.t) } : {}), ...(q.r !== undefined ? { r: n(q.r) } : {}) }, thin = (T) => { const L = [], N = T.length / 2, s = Math.max(1, Math.ceil(N / 160)); for (let i = 0; i < N; i += s) L.push(+T[2 * i].toPrecision(7), +T[2 * i + 1].toPrecision(7)); return L; };
+      const one = (e) => {
+        const q = {}; for (const k of KEEP.num) if (Number.isFinite(e[k]) && (e[k] !== 0 || k === 'next')) q[k] = n(e[k]); for (const k of KEEP.str) if (typeof e[k] === 'string' && e[k]) q[k] = e[k]; for (const k of KEEP.is) if (e[k]) q[k] = 1; for (const k of ['pad', 'site', 'down']) if (e[k]) q[k] = at(e[k]);
+        if (e.todo) q.todo = writePlan(e.todo); if (e.made) q.made = writePlan(e.made); if (e.burn) { const b = e.burn; q.burn = { d: b.d, dv: n(b.dv || 0), left: n(b.left || 0), ...(b.of ? { of: b.of } : {}) }; } if (e.pumping) q.pump = [e.pumping.a, e.pumping.b]; if (e.into) q.into = e.into.id; if (e.keeps) q.keeps = [e.keeps.P.id, e.keeps.Q.id, n(e.keeps.a), n(e.keeps.b)]; if (e.veh) q.veh = Rocketry.pack(e.veh); if (full || !e.veh) { if (e.trail?.length) q.trail = thin(e.trail); if (e.trail2?.length) q.trail2 = thin(e.trail2); } return q;
+      };
+      const E = {}; for (const e of this.move) if (!this.shedding.includes(e)) E[e.id] = one(e); const out = { v: 1, t: n(this.t), n: this.shedCount || 0, E, S: this.shedding.filter((d) => !d.gone && d.veh?.parts.length && !(d.of?.shell && !full)).map((d) => ({ id: d.id, from: d.from, p: { color: d.p.color, self: d.p.self ? 1 : 0, dir: d.p.dir, h: d.p.h }, ...(d.of?.bit ? { bit: 1 } : {}), ...(d.of?.shell ? { shell: 1 } : {}), ...one(d) })) };
+      if (this.fx0 !== undefined) out.f = [this.fx0, this.fy0, this.fa0 ?? 0].map(n); if (full && this.dust.reduce((s, D) => s + D.n, 0) <= 8000) out.dust = Object.fromEntries(this.dust.map((D) => [D.e.id, ['x', 'y', 'vx', 'vy'].map((k) => Array.from(D[k], (x) => +x.toPrecision(7)))])); return out;
+    }
+    /** Goes on from a saved state. It comes from a file: only what makes sense is taken. Says whether it could. */
+    restore(s) {
+      if (!s || typeof s !== 'object' || !(s.t >= 0) || !Number.isFinite(s.t) || !s.E || typeof s.E !== 'object') return false; const name = (x) => (typeof x === 'string' && x.length <= 64 ? x : ''), big = (id) => this.big.find((b) => b.id === id), num = (x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e26;
+      const mine = new Set(this.shedding); this.shedding = []; this.small = this.small.filter((e) => !mine.has(e)); this.move = this.move.filter((e) => !mine.has(e)); this.t = s.t; this.h = 0; this.happened = []; this.errors = this.errors.filter((e) => !e.places?.length); this.shedCount = clamp(Math.round(+s.n || 0), 0, 1e6);
+      const line = (T) => (Array.isArray(T) && T.length <= 800 && T.length % 2 === 0 && T.every(num) ? T.slice() : []), at = (q) => { const on = q && big(q.on); return on && num(q.a) ? { on, a: q.a, tilt: num(q.tilt) ? q.tilt : 0, ...(num(q.t) ? { t: q.t } : {}), ...(num(q.r) ? { r: q.r } : {}) } : null; };
+      const put = (e, q) => {
+        for (const k of KEEP.num) if (num(q[k])) e[k] = q[k]; else if (k !== 't0' && k !== 'orbitAt' && k !== 'left' && k in e && !['X', 'Y', 'VX', 'VY'].includes(k)) e[k] = 0; if (q.t0 === undefined) e.t0 = undefined; for (const k of KEEP.str) e[k] = name(q[k]); for (const k of KEEP.is) e[k] = !!q[k]; if (!e.auto) e.auto = null; if (!e.docked) e.docked = null; for (const k of ['pad', 'site', 'down']) e[k] = at(q[k]); if (!e.site) delete e.site;
+        e.todo = typeof q.todo === 'string' ? readPlan(q.todo) : undefined; e.made = typeof q.made === 'string' ? readPlan(q.made) : null; const b = q.burn; e.burn = b && Object.hasOwn(WAY, b.d) && num(b.left) ? { d: b.d, dv: num(b.dv) ? b.dv : b.left, left: b.left, of: name(b.of) } : null; e.pumping = Array.isArray(q.pump) && q.pump.every(Number.isInteger) ? { a: q.pump[0], b: q.pump[1] } : null; if (q.into && big(q.into)) e.into = big(q.into); if (Array.isArray(q.keeps) && big(q.keeps[0]) && big(q.keeps[1]) && num(q.keeps[2]) && num(q.keeps[3])) e.keeps = { P: big(q.keeps[0]), Q: big(q.keeps[1]), a: q.keeps[2], b: q.keeps[3] };
+        e.trail = line(q.trail); if (q.trail2) e.trail2 = line(q.trail2); e.see = e.use = e.boom = null; e.turnTo = 0; e.F = e.flow = 0; e.aim = e.shove = e.push = null; if (q.phase && !['pad', 'up', 'fly', 'orbit', 'down'].includes(q.phase)) e.phase = 'fly'; if (e.phase === 'pad' && !e.pad) e.phase = 'fly';
+      };
+      for (const e of this.move) { const q = Object.hasOwn(s.E, e.id) ? s.E[e.id] : null; if (!q || !num(q.X ?? 0) || !num(q.Y ?? 0)) continue; for (const k of ['X', 'Y', 'VX', 'VY']) e[k] = 0; const m = [e.m, e.mu, e.R]; put(e, q); if (!(e.m > 0) && m[0]) [e.m, e.mu, e.R] = m; if (q.veh) { const v = Rocketry.unpack(q.veh); if (v) e.veh = v; } }
+      for (const q of (Array.isArray(s.S) ? s.S : []).slice(0, 80)) { const veh = Rocketry.unpack(q?.veh), id = name(q?.id); if (!veh || !id || this.one_(id)) continue; const p = q.p || {}, e = { id, c: { id: '', type: 'part', props: {}, name: '' }, def: null, p: { ideal: true, plan: '', color: Object.hasOwn(TINTS, p.color) ? p.color : 'Orange', thrust: 0, am: 0.005, pilot: 'hand', self: !!p.self, dir: p.dir === 'cw' ? 'cw' : 'ccw', h: num(p.h) ? p.h : 250 }, world: this, ends: [], P: [[0, 0]], X: 0, Y: 0, VX: 0, VY: 0, trail: [], from: name(q.from), of: { ...(q.bit ? { bit: true } : {}), ...(q.shell ? { shell: true } : {}) }, dv: 0, felt: 0, cda: 0, cla: 0, mom: 0, m0: veh.M, th: 0, w: 0, hold: '', hot: 0, qmax: 0, phase: 'fly', veh }; put(e, q); e.i = this.move.length; this.move.push(e); this.small.push(e); this.shedding.push(e); }
+      this.move.forEach((e, i) => { e.i = i; }); if (Array.isArray(s.f) && s.f.every(num)) [this.fx0, this.fy0, this.fa0] = s.f; if (s.dust && typeof s.dust === 'object') for (const D of this.dust) { const q = Object.hasOwn(s.dust, D.e.id) ? s.dust[D.e.id] : null; if (Array.isArray(q) && q.length === 4 && q.every((L) => Array.isArray(L) && L.length === D.n && L.every(num))) ['x', 'y', 'vx', 'vy'].forEach((k, i) => D[k].set(q[i])); }
+      this.sort(); for (const e of this.small) { if (e.pad) this.stand(e); else if (e.veh && e.main) e.low = this.lowOf(e, ...unit(e.X - e.main.X, e.Y - e.main.Y)); } this.ahead = null; this.place(); return true;
+    }
+    one_(id) { return this.els.get(id) || this.shedding.find((o) => o.id === id); }
     copyState(o) {
       this.t = o.t; this.h = 0;
-      const own = new Set(['id', 'c', 'def', 'p', 'world', 'main', 'todo', 'twins']), mine = new Set(this.shedding); this.shedding = []; this.small = this.small.filter((e) => !mine.has(e)); this.move = this.move.filter((e) => !mine.has(e)); this.move.forEach((e, i) => { e.i = i; });
-      for (const [id, e] of this.els) { const w = o.els.get(id); if (!w || w.X === undefined) continue; for (const k in w) if (!own.has(k)) e[k] = w[k]; for (const k of ['into']) if (w[k]) e[k] = this.els.get(w[k].id); if (w.veh) e.veh = Rocketry.clone(w.veh); if (w.keeps) e.keeps = { ...w.keeps, P: this.els.get(w.keeps.P.id), Q: this.els.get(w.keeps.Q.id) }; if (w.site) e.site = { ...w.site, on: this.els.get(w.site.on.id) }; e.see = null; e.use = null; if (w.pad) e.pad = { ...w.pad, on: this.els.get(w.pad.on.id) }; if (w.down) e.down = { ...w.down, on: this.els.get(w.down.on.id) }; e.P = w.P.map((p) => p.slice()); }
-      { this.shedCount = o.shedCount; this.happened = o.happened; for (const d of o.shedding) { if (this.scene.blind && !d.veh?.ctrl) continue; const n = { ...d, p: { ...d.p }, world: this, main: null, see: null, trail: d.trail, veh: Rocketry.clone(d.veh), P: d.P.map((p) => p.slice()) }; for (const k of ['pad', 'site', 'down']) if (n[k]) n[k] = { ...n[k], on: this.els.get(n[k].on.id) }; n.i = this.move.length; this.move.push(n); this.small.push(n); this.shedding.push(n); } }
+      // (one that has been put on its pad since, or changed while it still stands there, is as it is drawn; its twins too)
+      const anew = new Set(this.small.filter((e) => { const w = o.els.get(e.id); return e.veh && e.c.type === 'rocket' && (!w || (w.phase === 'pad' && !w.landed && e.built !== w.built)); }).map((e) => e.id)), base = (d) => d.id.split('/')[0];
+      const own = new Set(['id', 'c', 'def', 'p', 'world', 'main', 'todo', 'twins', 'built']), new_ = this.shedding.filter((d) => anew.has(base(d))), mine = new Set(this.shedding.filter((d) => !new_.includes(d))); this.shedding = new_; this.small = this.small.filter((e) => !mine.has(e)); this.move = this.move.filter((e) => !mine.has(e)); this.move.forEach((e, i) => { e.i = i; });
+      for (const [id, e] of this.els) { const w = o.els.get(id); if (!w || w.X === undefined || anew.has(id)) continue; for (const k in w) if (!own.has(k)) e[k] = w[k]; for (const k of ['into']) if (w[k]) e[k] = this.els.get(w[k].id); if (w.veh) e.veh = Rocketry.clone(w.veh); if (w.keeps) e.keeps = { ...w.keeps, P: this.els.get(w.keeps.P.id), Q: this.els.get(w.keeps.Q.id) }; if (w.site) e.site = { ...w.site, on: this.els.get(w.site.on.id) }; e.see = null; e.use = null; if (w.pad) e.pad = { ...w.pad, on: this.els.get(w.pad.on.id) }; if (w.down) e.down = { ...w.down, on: this.els.get(w.down.on.id) }; e.P = w.P.map((p) => p.slice()); if (w.boom) e.boom = { ...w.boom, on: this.els.get(w.boom.on.id) || w.boom.on }; if (o.settings.frame !== this.settings.frame || o.settings.turn !== this.settings.turn) { e.trail = []; e.trail2 = e.trail2 && []; } }
+      { this.shedCount = Math.max(o.shedCount || 0, this.shedCount || 0); this.happened = o.happened; for (const d of new_) if (o.shedding.some((q) => q.id === d.id)) d.id = `${base(d)}/${++this.shedCount}`; for (const d of o.shedding) { if (anew.has(base(d)) && d.phase === 'pad' && d.own || !o.els.has(base(d)) || !this.els.has(base(d)) && d.phase === 'pad') continue; if (this.scene.blind && !d.veh?.ctrl) continue; const n = { ...d, p: { ...d.p }, world: this, main: null, see: null, trail: d.trail, veh: Rocketry.clone(d.veh), P: d.P.map((p) => p.slice()) }; for (const k of ['pad', 'site', 'down', 'boom']) if (n[k]) n[k] = { ...n[k], on: this.els.get(n[k].on.id) }; n.i = this.move.length; this.move.push(n); this.small.push(n); this.shedding.push(n); } }
       for (const D of this.dust) { const w = o.dust.find((q) => q.e.id === D.e.id && q.n === D.n); if (w) for (const k of ['x', 'y', 'vx', 'vy']) D[k] = w[k]; }
       for (const k of ['fx0', 'fy0', 'fa0']) if (o[k] !== undefined && o.settings.frame === this.settings.frame && o.settings.turn === this.settings.turn) this[k] = o[k];
       if (!!o.out !== this.out) for (const e of this.move) [e.trail, e.trail2] = [e.trail2 || [], e.trail];
-      this.errors.push(...o.errors.filter((e) => e.places.length)); this.sort(); this.place();
+      this.errors.push(...o.errors.filter((e) => e.places.length)); this.sort(); for (const e of this.small) if (e.pad && (anew.has(e.id) || anew.has(base(e)))) this.stand(e); this.place();
     }
 
     /* ----- an orbit in numbers ----- */
@@ -875,7 +905,7 @@
   const PILOT = { orbit: 'Flies itself into orbit', land: 'Comes down and lands', dock: 'Flies to another craft and docks', hand: 'You fly it' }, hand = (p) => p.pilot === 'hand', up = (p) => RISES(p) && p.start === 'ground';
   small({ type: 'rocket', cat: CATS[1], name: 'Rocket', prefix: 'R', desc: 'Built from parts, with stages that separate. It flies itself into orbit, or you fly it', props: [
     { key: 'which', label: 'Design', type: 'select', options: [...Object.keys(Rocketry.PRESETS), 'own'], names: { ...Object.fromEntries(Object.entries(Rocketry.PRESETS).map(([k, v]) => [k, v[0]])), own: 'Your own' }, def: 'two' }, { key: 'design', type: 'multiline', def: Rocketry.PRESETS.two[1], hidden: true, label: 'Its parts, from the top down' },
-    { key: 'pilot', label: 'Pilot', type: 'select', options: ['orbit', 'hand', 'land', 'dock'], names: PILOT, def: 'orbit' }, { key: 'h', label: 'Orbit at', unit: 'km', def: 250, min: 5, max: 2e6, when: up }, { key: 'wait', label: 'Starts after', unit: 'min', def: 0, min: 0, max: 1e7, when: up }, { key: 'target', type: 'multiline', def: '', hidden: true, label: 'Its target' }, { key: 'self', label: 'Drops empty stages by itself', type: 'bool', def: true, when: hand },
+    { key: 'pilot', label: 'Pilot', type: 'select', options: ['orbit', 'hand', 'land', 'dock'], names: PILOT, def: 'orbit' }, { key: 'h', label: 'Orbit at', unit: 'km', def: 250, min: 5, max: 2e6, when: up }, { key: 'wait', label: 'Starts after', unit: 'min', def: 0, min: 0, max: 1e7, when: up }, { key: 'target', type: 'multiline', def: '', hidden: true, label: 'Its target' }, { key: 'born', def: 0, min: 0, max: 1e14, hidden: true, label: 'Put on its pad after so many seconds' }, { key: 'side', def: 0, min: -1e5, max: 1e5, hidden: true, label: 'So many metres beside' }, { key: 'self', label: 'Drops empty stages by itself', type: 'bool', def: true, when: hand },
     ...START('ground').map((p) => (p.key === 'start' ? { ...p, options: ['ground', 'orbit', 'speed'], names: { ...p.names, ground: 'On the ground' }, tip: 'On the ground of the nearest body, or already up there' } : p.key === 'dir' ? { ...p, when: (q) => q.start !== 'speed' } : p)),
     { key: 'plan', def: '', type: 'multiline', hidden: true, label: 'Burns once in orbit', tip: 'WHEN [VALUE] WAY [km/s]; …' }, { key: 'color', label: 'Color', type: 'color', def: 'Orange' }],
     measures: [...HIGH, { key: 'm', label: 'Mass', unit: 't', get: (e, w) => w.massOf(e) / 1000 }, { key: 'fuel', label: 'Fuel in this stage', unit: '%', get: (e) => { const v = e.veh, L = v?.tanks.filter((g) => v.parts.some((p) => p.on && p.feed?.includes(g.i))) || [], T = L.length ? L : v?.tanks || [], c = T.reduce((s, g) => s + g.cap, 0); return c ? (100 * T.reduce((s, g) => s + g.fuel, 0)) / c : NaN; } }, { key: 'g', label: 'Felt acceleration', unit: 'm/s²', get: (e) => (e.phase === 'pad' && e.main ? e.main.mu / e.main.R ** 2 : e.felt || 0) }, { key: 'q', label: 'Air pressure on its nose', unit: 'Pa', get: (e) => e.q || 0 }],
@@ -928,7 +958,13 @@
     rangeOf: (s) => (s.unit > 1e18 ? [1e12, 1e17] : [1, 1e9]),
     keys: { p: 'planet', n: 'moon', u: 'star', b: 'hole', c: 'craft', k: 'rocket', d: 'dust', e: 'comet' },
     settings: (s) => ({ unit: Number.isFinite(s.unit) && s.unit > 0 ? nearUnit(s.unit) : 1e6, paths: s.paths !== false, trails: s.trails !== false, pulls: !!s.pulls, gr: !!s.gr, ahead: Number.isFinite(s.ahead) ? clamp(s.ahead, 0, 1e12) : 0, frame: id(s.frame), turn: id(s.turn), follow: id(s.follow), outside: !!s.outside, gentle: s.gentle !== false, ...Object.fromEntries(['cFuel', 'cAir', 'cHeat', 'cHard'].filter((k) => s[k]).map((k) => [k, true])), ...(s.rate2 > 0 && Number.isFinite(s.rate2) ? { rate2: clamp(s.rate2, 1, 1e17) } : {}) }),
-    shape: (scene) => JSON.stringify([scene.settings.unit, scene.settings.frame, scene.settings.turn, ...scene.components.filter((c) => kindOf(c.type) === 'space').map((c) => { const { plan, color, tail, pilot, self, h, wait, target, ...p } = c.props; return [c.id, c.x, c.y, p]; })]),
+    shape: (scene) => JSON.stringify([scene.settings.unit, scene.settings.frame, scene.settings.turn, ...scene.components.filter((c) => kindOf(c.type) === 'space').map((c) => { const { plan, color, tail, pilot, self, h, wait, target, ...p } = c.props; return [c.id, c.x, c.y, p, c.type]; })]),
+    saves: true,
+    /** Can what is going on go on after such a change? Rockets may come and go, and one may watch from elsewhere; else it begins anew. */
+    follows(a, b) {
+      const A = JSON.parse(a), B = JSON.parse(b); if (A[0] !== B[0]) return false; const m = new Map(A.slice(3).map((q) => [q[0], q])), n = new Map(B.slice(3).map((q) => [q[0], q])), light = (q) => ['rocket', 'craft', 'comet'].includes(q[4]);
+      for (const [id, q] of m) { const r = n.get(id); if (!r) { if (!light(q)) return false; } else if (q[4] === 'rocket' ? q[1] !== r[1] || q[2] !== r[2] : JSON.stringify(q) !== JSON.stringify(r)) return false; } for (const [id, r] of n) if (!m.has(id) && r[4] !== 'rocket') return false; return true;
+    },
     /** The first body put on an empty board: a scale that suits it. */
     placed(app, c) {
       const others = app.scene.components.filter((o) => o !== c && kindOf(o.type)), s = app.scene.settings; if (others.length || s.unit !== 1e6) return;
