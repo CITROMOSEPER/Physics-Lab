@@ -51,6 +51,7 @@
 <script defer src="js/graph.js"></script>
 <script defer src="js/flight.js"></script>
 <script defer src="js/flightdeck.js"></script>
+<script defer src="js/workshop.js"></script>
 <script defer src="js/icons.js"></script>
 <script defer src="js/examples.js"></script>
 <script defer src="js/optrows.js"></script>
@@ -523,16 +524,16 @@
   </div>
 </div>
 
-<!-- The rocket workshop (js/flight.js) -->
+<!-- The rocket workshop (js/workshop.js) -->
 <div class="scrim" id="workshop" role="dialog" aria-modal="true" aria-labelledby="ws-title">
   <div class="sheet wide">
     <div class="sheet-head">
       <div class="g-title"><h2 id="ws-title">Rocket workshop</h2></div>
-      <div class="g-head-actions"><span id="ws-pick"></span><button class="pill-btn quiet" id="ws-fly">Fly it</button><button class="pill-btn" data-close>Done</button></div>
+      <div class="g-head-actions"><span id="ws-pick"></span><button class="pill-btn" id="ws-fly">Fly it</button><button class="pill-btn quiet" data-close>Done</button></div>
     </div>
     <div id="ws-body">
-      <div id="ws-parts"></div>
-      <canvas id="ws-canvas" aria-label="The rocket"></canvas>
+      <div id="ws-left"><div id="ws-tabs" role="tablist"></div><div id="ws-parts"></div></div>
+      <div id="ws-stand"><canvas id="ws-canvas" tabindex="0" aria-label="The rocket"></canvas><div id="ws-facts"></div><div id="ws-tools"></div><div id="ws-bin">Let go to remove it</div></div>
       <div id="ws-side"><div id="ws-values"></div><h3>What it can do</h3><div class="group" id="ws-stages"></div><div id="ws-notes"></div></div>
     </div>
   </div>

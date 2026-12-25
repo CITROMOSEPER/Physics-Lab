@@ -44,7 +44,8 @@ plain scripts, so it opens straight from disk and can be served as it is.
   - *Gravity between everything*: the Sun, the planets and moons with their real sizes, masses and turning, black holes, and rings of thousands of grains.
   - *Spacecraft* with planned burns (after a time, at the nearest or farthest point, at a height, when a planet is far enough ahead), and the way ahead
     drawn while you plan. Transfers are worked out for you; while it flies, you can steer.
-  - *Rockets* put together in a workshop from tanks, engines, separators, boosters, capsules, parachutes, heat shields and landing legs, with what each stage can do.
+  - *Rockets* put together in a workshop from tanks, a dozen engines, separators, boosters, capsules, probes, payloads, fairings, adapters, fins, jets, parachutes, heat
+    shields and landing legs: dragged onto the rocket, pulled to size, with what each stage can do. The building beside the launch pad leads there.
     They fly themselves into orbit, to the Moon or down to a landing, or you fly them: turn, throttle, separate the stages, from beside the rocket or on the map.
     Dropped stages fall, burn up or land again, and each can be watched. Zooming far out ends on the map, zooming in at a rocket or a
     spacecraft beside it. The instruments (a ball with the horizon, throttle, ways to point, stages, highest and lowest point) can be hidden (J), time runs faster on
@@ -95,7 +96,7 @@ self-contained HTML file, and the app as an installable website.
 | `js/optexamples.js`, `js/optrows.js` | The optics examples, and their measurements (written by `python tests/rows.py`) |
 | `js/kinds.js` | The kinds of scene: what the app has to know about each one, and what the newer ones share |
 | `js/space.js`, `js/thermo.js`, `js/fields.js` | Space, thermodynamics and fields: their parts, their world, their settings |
-| `js/rocket.js`, `js/flight.js`, `js/flightdeck.js` | Rockets: their parts, stages and drawing; the view from beside one and the workshop; its instruments |
+| `js/rocket.js`, `js/flight.js`, `js/flightdeck.js`, `js/workshop.js` | Rockets: their parts, stages and drawing; the view from beside one; its instruments; the workshop |
 | `js/fieldsolve.js` | The solvers for fields: a grid for those that stand still, steps in time for waves |
 | `js/spaceexamples.js`, `js/thermoexamples.js`, `js/fieldexamples.js` | Their examples |
 | `js/nova.js` | Nova: the AI side panel, its chats, what it sees and the changes it makes (the same file in Physics Lab and Chemistry Lab) |

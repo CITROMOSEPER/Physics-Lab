@@ -145,6 +145,16 @@
       const dx = e.X - P.X, dy = e.Y - P.Y, r = Math.hypot(dx, dy), ux = dx / r, uy = dy / r, vx = e.VX - P.VX, vy = e.VY - P.VY, w = this.turnRate(P), gx = vx + w * dy, gy = vy - w * dx, h = r - P.R, rho = P.rho && h < 45 * P.H ? P.rho * Math.exp(-Math.max(0, h) / P.H) : 0;
       return { P, r, h, ux, uy, vx, vy, vr: vx * ux + vy * uy, vt: ux * vy - uy * vx, gx, gy, gv: Math.hypot(gx, gy), rho, pr: rho / 1.225, g: P.mu / (r * r) };
     }
+    /** The halves of a fairing fall away to the sides. */
+    unveil(e, j) {
+      const v = e.veh, s = v.st[j], f = s.shell; let y = f.y0; for (let i = v.i; i < j; i++) y += v.st[i].len; const none = { fuel: 0, cap: 0, Fs: 0, Fv: 0, flow: 0, n: 0, boost: null, legs: false, keep: 0, chute: 0 }, len = f.y1 - f.y0 + f.nose;
+      for (const side of [1, -1]) this.cast(e, { ...none, items: [{ k: 'half', side: -side, d: f.d, at: 0, len, nose: f.nose, from: -1 }], dry: f.m / 2, len, d: f.d / 2 }, side * 0.25, { shell: true }, y, side * 0.12); Rocketry.bare(s); this.trim(); this.sort(); this.told(e, 'open_'); this.h = Math.min(this.h || 0.1, 0.1);
+    }
+    /** A piece that comes off e and flies on by itself: st, so far up from its bottom and to the side. */
+    cast(e, st, side, of, up = 0, spin = 0) {
+      const c = Math.cos(e.th), q = Math.sin(e.th), d = { id: `${e.id}/${(this.shedCount = (this.shedCount || 0) + 1)}`, c: { id: '', type: 'part', props: {}, name: '' }, def: null, p: { ideal: true, plan: '', color: e.p.color, thrust: 0, am: 0.005 }, world: this, ends: [], P: [[0, 0]], X: e.X + c * up + side * -q * st.d, Y: e.Y + q * up + side * c * st.d, VX: e.VX - c * 1.5 - side * q * 8, VY: e.VY - q * 1.5 + side * c * 8, dv: 0, trail: [], th: e.th, w: spin, hold: '', turnTo: 0, phase: 'fly', hot: 0, qmax: 0, shed: [], site: e.site, veh: { st: [st], i: 0, thr: 0, open: 0, armed: false, alone: true }, from: e.id, of };
+      d.i = this.move.length; this.move.push(d); this.small.push(d); this.shedding.push(d); return d;
+    }
     /** Lets the current stage (or its side boosters) go. They fly on by themselves. */
     drop(e, boosters = false) {
       const v = e.veh, s = Rocketry.now(v); if (!s || (boosters ? !s.boost : v.i >= v.st.length - 1)) return false;
@@ -219,7 +229,8 @@
     /** What pushes it in the step to come, and how long that step may be. */
     ready_(e, most) {
       const v = e.veh, P = e.main; e.F = e.flow = e.flowB = 0; e.felt = 0; if (!v || !P || e.down || e.gone) return most;
-      const q = (e.see = this.sight(e)); if (!(e.phase === 'pad' && e.p.pilot === 'orbit')) this.guide(e, q);
+      const q = (e.see = this.sight(e)); if (e.phase !== 'pad' && (P.rho ? q.rho < 3e-5 : q.h > 1500)) for (let j = v.i; j < v.st.length; j++) if (v.st[j].shell) this.unveil(e, j);
+      if (!(e.phase === 'pad' && e.p.pilot === 'orbit')) this.guide(e, q);
       if (e.aim !== null && e.aim !== undefined) e.th = e.aim;
       const [F, f, fb] = Rocketry.push(v, q.pr), s = Rocketry.now(v); e.m0 = Rocketry.mass(v); e.F = F; e.flow = f + fb; e.flowB = fb;
       if (e.phase === 'pad') { if (F / e.m0 > q.g) { e.phase = 'fly'; if (e.p.pilot === 'orbit' && !e.auto) e.phase = 'up'; e.X += q.ux * 0.01; e.Y += q.uy * 0.01; e.off = this.t; this.told(e, 'off'); } else { if (F) this.spend(e, Math.min(most, 0.5)); e.F = 0; } }
@@ -387,10 +398,10 @@
         if (e.burn && e.burn.d !== 'c') { e.burn.left -= dv; if (e.burn.left <= 1e-4 * e.burn.dv + 1e-3) { e.burn = null; e.t0 = this.t; v.thr = 0; } }
         // turning: by hand, by what it is told to hold, and by the air
         if (e.aim === null || e.aim === undefined) {
-          let want = e.turnTo || 0; const top = e.F ? 0.35 : v.st.slice(v.i).some((o) => o.capsule) ? 0.3 : 0.16, H = e.hold;
+          let want = e.turnTo || 0; const top = v.st.slice(v.i).some((o) => o.rcs) ? 0.6 : e.F ? 0.35 : v.st.slice(v.i).some((o) => o.capsule || o.probe) ? 0.3 : 0.16, H = e.hold;
           if (!want && H && !e.auto) { const [x, y] = H === 'u' ? [q.ux, q.uy] : H === 'l' ? [-q.uy * (q.vt < 0 ? -1 : 1), q.ux * (q.vt < 0 ? -1 : 1)] : this.wayOf(H, q.ux, q.uy, ...(q.h < 0.02 * P.R || q.rho > 1e-3 ? [q.gx, q.gy] : [q.vx, q.vy])), a = q.gv < 3 ? Math.atan2(q.uy, q.ux) : Math.atan2(y, x), off = Math.atan2(Math.sin(a - e.th), Math.cos(a - e.th)); want = clamp(4 * off - 4.5 * e.w, -1, 1); }
           else if (!want && !e.auto && e.c.type !== 'part') want = clamp(-3 * e.w, -1, 1);
-          const L = Rocketry.length(v), aoa = q.gv > 5 ? e.th - Math.atan2(q.gy, q.gx) : 0, fin = v.st.slice(v.i).some((o) => o.fins) ? 1 : s.shield || v.st.length - v.i === 1 && s.capsule ? -0.8 : v.alone ? 0.3 : -0.12, wind = e.q ? (-6 * fin * e.q * s.d * s.d * Math.sin(aoa)) / (e.m0 * Math.max(3, L)) : 0;
+          const L = Rocketry.length(v), aoa = q.gv > 5 ? e.th - Math.atan2(q.gy, q.gx) : 0, fin = s.grid && Math.cos(aoa) < 0 ? -1 : v.st.slice(v.i).some((o) => o.fins) ? 1 : s.shield || v.st.length - v.i === 1 && s.capsule ? -0.8 : v.alone ? 0.3 : -0.12, wind = e.q ? (-6 * fin * e.q * s.d * s.d * Math.sin(aoa)) / (e.m0 * Math.max(3, L)) : 0;
           const k = Math.min(1, h); e.w += ((e.c.type === 'part' ? 0 : want * top) + wind) * h; e.w *= Math.exp(-h * ((e.q || 0) * s.d * L * 0.02) / e.m0 - (e.q ? 0.05 * h : 0)); e.w = clamp(e.w, -2.5, 2.5); e.th += e.w * h; void k;
         } else e.w = 0;
         // the heat of the air rushing by (Sutton and Graves), and how much it can take
