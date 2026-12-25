@@ -925,7 +925,7 @@ body.lab #btn-mode { display: none; }
 @media (max-width: 520px) { #sheet-kind .seg { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); } }
 
 /* ---------- Rockets (js/flight.js) ---------- */
-body.flight-bar #dock, body.flight #sel-bar { display: none; }
+body.flight-bar #dock, body.flight #dock, body.flight #sel-bar { display: none; }
 #view-chip { position: fixed; top: var(--banner-top, 120px); left: 50%; transform: translateX(-50%); z-index: 11; padding: 4px; border-radius: calc(14px * var(--sq)); corner-shape: squircle; }
 #view-chip[hidden], body.flight #view-chip { display: none; }
 #banner:not([hidden]) + #view-chip, body:has(#sel-bar.on) #view-chip { top: calc(var(--banner-top, 120px) + 56px); }

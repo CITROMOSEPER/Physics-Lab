@@ -152,7 +152,7 @@
     }
     /** A piece that comes off e and flies on by itself: st, so far up from its bottom and to the side. */
     cast(e, st, side, of, up = 0, spin = 0) {
-      const c = Math.cos(e.th), q = Math.sin(e.th), d = { id: `${e.id}/${(this.shedCount = (this.shedCount || 0) + 1)}`, c: { id: '', type: 'part', props: {}, name: '' }, def: null, p: { ideal: true, plan: '', color: e.p.color, thrust: 0, am: 0.005 }, world: this, ends: [], P: [[0, 0]], X: e.X + c * up + side * -q * st.d, Y: e.Y + q * up + side * c * st.d, VX: e.VX - c * 1.5 - side * q * 8, VY: e.VY - q * 1.5 + side * c * 8, dv: 0, trail: [], th: e.th, w: spin, hold: '', turnTo: 0, phase: 'fly', hot: 0, qmax: 0, shed: [], site: e.site, veh: { st: [st], i: 0, thr: 0, open: 0, armed: false, alone: true }, from: e.id, of };
+      const c = Math.cos(e.th), q = Math.sin(e.th), d = { id: `${e.id}/${(this.shedCount = (this.shedCount || 0) + 1)}`, c: { id: '', type: 'part', props: {}, name: '' }, def: null, p: { ideal: true, plan: '', color: e.p.color, thrust: 0, am: 0.005 }, world: this, ends: [], P: [[0, 0]], X: e.X + c * up + side * -q * st.d, Y: e.Y + q * up + side * c * st.d, VX: e.VX - c * 1.5 - side * q * 8, VY: e.VY - q * 1.5 + side * c * 8, dv: 0, F: 0, flow: 0, flowB: 0, felt: 0, cda: 0, m0: Math.max(1, st.dry), trail: [], th: e.th, w: spin, hold: '', turnTo: 0, phase: 'fly', hot: 0, qmax: 0, shed: [], site: e.site, veh: { st: [st], i: 0, thr: 0, open: 0, armed: false, alone: true }, from: e.id, of };
       d.i = this.move.length; this.move.push(d); this.small.push(d); this.shedding.push(d); return d;
     }
     /** Lets the current stage (or its side boosters) go. They fly on by themselves. */
