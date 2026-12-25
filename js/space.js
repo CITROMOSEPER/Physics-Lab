@@ -35,14 +35,16 @@
   /* ================= what is planned: burns ================= */
   // "t 3600 f 2.46; far c; near b 0.8; h 35786 f 1.5; ahead P2 44.3 f 2.94": when (after so many seconds, at the farthest or nearest point,
   // at a height in km, when a body is so many degrees ahead), which way (forward, back, outward, inward, into a circle), how much (km/s).
-  const WHEN = { t: 'After a time', near: 'At the nearest point', far: 'At the farthest point', h: 'At a height', ahead: 'Angle to a body' };
-  const WAY = { f: 'Forward', b: 'Backward', o: 'Outward', i: 'Inward', c: 'Into a circle' };
+  const WHEN = { t: 'After a time', near: 'At the nearest point', far: 'At the farthest point', h: 'At a height', ahead: 'Angle to a body', close: 'Nearest to a craft' };
+  const WAY = { f: 'Forward', b: 'Backward', o: 'Outward', i: 'Inward', c: 'Into a circle', m: 'As fast as that craft' };
+  /** Does it fly itself up from the ground? (Also one that is to dock: first into an orbit, then on to the other one.) */
+  const RISES = (p) => p.pilot === 'orbit' || p.pilot === 'dock';
   function readPlan(text) {
     const out = [];
     for (const one of String(text || '').split(/[;\n]/).slice(0, 12)) {
       const w = one.trim().split(/\s+/); if (!w[0] || !Object.hasOwn(WHEN, w[0])) continue;
       const b = { w: w.shift(), v: 0, d: 'f', dv: 0, of: '' };
-      if (b.w === 'ahead') b.of = w.shift() || '';
+      if (b.w === 'ahead' || b.w === 'close') b.of = w.shift() || '';
       if (b.w === 't' || b.w === 'h' || b.w === 'ahead') { b.v = +w.shift(); if (!Number.isFinite(b.v)) continue; }
       b.d = Object.hasOwn(WAY, w[0]) ? w.shift() : 'f'; b.dv = Math.max(0, Math.min(1000, +w.shift() || 0));
       if (b.w === 't') b.v = Math.max(0, b.v);
@@ -50,7 +52,7 @@
     }
     return out;
   }
-  const writePlan = (list) => list.map((b) => [b.w, ...(b.w === 'ahead' ? [b.of || '-'] : []), ...(['t', 'h', 'ahead'].includes(b.w) ? [+b.v.toPrecision(8)] : []), b.d, ...(b.d === 'c' ? [] : [+b.dv.toPrecision(7)])].join(' ')).join('; ');
+  const writePlan = (list) => list.map((b) => [b.w, ...(b.w === 'ahead' || b.w === 'close' ? [b.of || '-'] : []), ...(['t', 'h', 'ahead'].includes(b.w) ? [+b.v.toPrecision(8)] : []), b.d, ...(b.d === 'c' || b.d === 'm' ? [] : [+b.dv.toPrecision(7)])].join(' ')).join('; ');
 
   /* ================= the world ================= */
   // Dormand and Prince's coefficients
@@ -65,7 +67,7 @@
       this.big = all.filter((e) => MASSIVE.has(e.c.type)); this.small = all.filter((e) => ['craft', 'rocket', 'comet'].includes(e.c.type)); this.move = [...this.big, ...this.small];
       this.dust = []; this.h = 0; this.hits = 0; this.shedding = [];
       for (const e of this.big) { Object.assign(e, bodyOf(e.c)); e.mu = G * e.m; }
-      for (const e of this.small) if (e.c.type === 'rocket') { e.veh = Rocketry.build(Rocketry.read(Rocketry.design(e.p))); Object.assign(e, { th: Math.PI / 2, w: 0, turnTo: 0, hold: 'f', phase: 'fly', hot: 0, qmax: 0, shed: [] }); }
+      for (const e of this.small) if (e.c.type === 'rocket') { const V = Rocketry.crafts(Rocketry.read(Rocketry.design(e.p))); e.veh = V[0] || Rocketry.craftOf([], [], []); e.twins = V.slice(1); Object.assign(e, { th: Math.PI / 2, w: 0, turnTo: 0, hold: 'f', phase: 'fly', hot: 0, qmax: 0, cda: 0, cla: 0, mom: 0, target: e.p.target || '' }); }
       this.move.forEach((e, i) => { e.i = i; [e.X, e.Y] = [e.c.x * this.unit, -e.c.y * this.unit]; e.VX = e.VY = 0; e.dv = 0; e.trail = []; });
       this.home = new Map(this.big.map((e) => [e, null]));
       this.start();
@@ -126,7 +128,9 @@
       if (late.length) go(root);
       // as a whole, it stays where it is
       if (root.p.start !== 'speed' && !this.big.some((e) => e.p.start === 'still')) { const [, , vx, vy] = this.middle(B); for (const e of this.move) { e.VX -= vx; e.VY -= vy; } }
-      for (const e of this.small) { if (e.pad) this.stand(e); if (e.p.keep && e.p.start === 'along') this.hold_(e); if (e.veh && !e.pad && e.main) { const q = this.sight(e); e.th = Math.atan2(q.vy, q.vx); if (e.p.pilot !== 'hand') e.phase = 'orbit'; if (!q.gv || (e.p.pilot === 'hand' && q.h < 1e5)) { e.th = Math.atan2(q.uy, q.ux); e.hold = 'u'; } } }
+      for (const e of this.small) { if (e.pad) this.stand(e); if (e.p.keep && e.p.start === 'along') this.hold_(e); if (e.veh && !e.pad && e.main) { const q = this.sight(e); e.th = Math.atan2(q.vy, q.vx); if (e.p.pilot !== 'hand') e.phase = 'orbit'; for (const p of e.veh.parts) if (p.k === 'solar') p.out = true; Rocketry.settle(e.veh); if (!q.gv || (e.p.pilot === 'hand' && q.h < 1e5)) { e.th = Math.atan2(q.uy, q.ux); e.hold = 'u'; } e.th -= e.veh.face || 0; } }
+      // (a drawing with more than one rocket on it: they stand, or fly, side by side as they are drawn)
+      for (const e of this.small.slice()) if (e.twins?.length) { for (const u of e.twins) { const o = this.cast(e, u, { twin: true }), dx = u.cx - e.veh.cx, dy = u.cy - e.veh.cy; o.own = true; o.p.pilot = 'hand'; if (e.pad) this.pad(o, e.pad.on, e.pad.a - dx / e.pad.on.R); else { const [x, y] = this.arm(e, u.cx, u.cy); o.X = e.X + x; o.Y = e.Y + y; o.phase = 'fly'; void dy; } o.main = e.main; if (o.main) { o.low = this.lowOf(o, ...unit(o.X - o.main.X, o.Y - o.main.Y)); o.see = this.sight(o); } } e.twins = null; }
     }
     middle(list) { let m = 0, x = 0, y = 0, vx = 0, vy = 0; for (const e of list) { m += e.m; x += e.m * e.X; y += e.m * e.Y; vx += e.m * e.VX; vy += e.m * e.VY; } return [x / m, y / m, vx / m, vy / m]; }
     own(e, P) { if (P && e.m > 0.2 * P.m) P = null; const a = (e.p.way || 0) * RAD, v = (e.p.v || 0) * 1e3; e.VX = (P?.VX || 0) + v * Math.cos(a); e.VY = (P?.VY || 0) + v * Math.sin(a); if (e.vc === undefined) e.vc = 1e4; }
@@ -135,63 +139,72 @@
     place_(e, y) { const { P, Q, a, b } = e.keeps, p = P.i * 4, q = Q.i * 4, dx = y[p] - y[q], dy = y[p + 1] - y[q + 1], vx = y[p + 2] - y[q + 2], vy = y[p + 3] - y[q + 3], w = Math.abs(dx * vy - dy * vx) / (dx * dx + dy * dy); return [y[q] + a * dx - b * dy, y[q + 1] + a * dy + b * dx, y[q + 2] + a * vx - b * vy, y[q + 3] + a * vy + b * vx, w]; }
     turnRate(b) { return b.day ? (2 * Math.PI) / b.day : 0; }
 
-    /* ----- a rocket (js/rocket.js) ----- */
-    pad(e, P) { e.pad = { on: P, a: Math.atan2(e.Y - P.Y, e.X - P.X) - this.turnRate(P) * this.t }; e.phase = 'pad'; e.site ||= { ...e.pad }; this.stand(e); }
+    /* ----- a rocket (js/rocket.js): e.X, e.Y is the middle of its weight, e.th the way its drawing's "up" points, e.w how fast it turns ----- */
+    /** Any craft by its id: a rocket of the scene, or a piece that flies by itself. One that has docked: the one it is part of now. */
+    one(id) { let e = this.els.get(id) || this.shedding.find((o) => o.id === id); for (let i = 0; e?.docked && i < 9; i++) e = this.els.get(e.docked) || this.shedding.find((o) => o.id === e.docked); return e && !e.gone ? e : null; }
+    get cheats() { const s = this.settings; return { fuel: !!s.cFuel, air: !!s.cAir, heat: !!s.cHeat, hard: !!s.cHard }; }
+    /** From the drawing to the world, from the middle of its weight. */
+    arm(e, x, y) { const c = Math.sin(e.th), s = -Math.cos(e.th), dx = x - e.veh.cx, dy = y - e.veh.cy; return [c * dx - s * dy, s * dx + c * dy]; }
+    /** How far its lowest point is beneath the middle of its weight. */
+    lowOf(e, ux, uy) { const c = Math.sin(e.th), s = -Math.cos(e.th), a = ux * c + uy * s, b = -ux * s + uy * c, v = e.veh; let m = Infinity; for (const [x, y] of v.feet) m = Math.min(m, (x - v.cx) * a + (y - v.cy) * b); return m < Infinity ? -m : 0; }
+    pad(e, P, a = Math.atan2(e.Y - P.Y, e.X - P.X), tilt = 0) { e.pad = { on: P, a: a - this.turnRate(P) * this.t, tilt }; e.phase = 'pad'; e.site ||= { on: P, a: e.pad.a }; e.drive = 0; e.rest = 0; this.stand(e); }
     /** On the ground: it goes round with the planet. */
-    stand(e) { const P = e.pad.on.into || e.pad.on, w = this.turnRate(P), a = e.pad.a + w * this.t; e.X = P.X + P.R * Math.cos(a); e.Y = P.Y + P.R * Math.sin(a); e.VX = P.VX - w * (e.Y - P.Y); e.VY = P.VY + w * (e.X - P.X); if (e.veh) { e.th = a; e.w = 0; } }
-    massOf(e) { if (e.veh) return Rocketry.mass(e.veh); const p = e.p; return p.ideal || p.ideal === undefined ? 1000 : (p.dry + (e.left ?? p.fuel)) * 1000; }
-    /** Seen from the body it is at: distance, height, speeds up and along, against its turning air, the air itself. */
+    stand(e) { const P = e.pad.on.into || e.pad.on, w = this.turnRate(P), a = e.pad.a + w * this.t, c = Math.cos(a), s = Math.sin(a); let r = P.R; if (e.veh) { e.th = a + (e.pad.tilt || 0); e.w = 0; e.low = this.lowOf(e, c, s); r += e.low; } e.X = P.X + r * c; e.Y = P.Y + r * s; e.VX = P.VX - w * (e.Y - P.Y); e.VY = P.VY + w * (e.X - P.X); }
+    massOf(e) { if (e.veh) return e.veh.M; const p = e.p; return p.ideal || p.ideal === undefined ? 1000 : (p.dry + (e.left ?? p.fuel)) * 1000; }
+    /** Seen from the body it is at: distance, height (of its lowest point), speeds up and along, against its turning air, the air itself. */
     sight(e, P = e.main) {
-      const dx = e.X - P.X, dy = e.Y - P.Y, r = Math.hypot(dx, dy), ux = dx / r, uy = dy / r, vx = e.VX - P.VX, vy = e.VY - P.VY, w = this.turnRate(P), gx = vx + w * dy, gy = vy - w * dx, h = r - P.R, rho = P.rho && h < 45 * P.H ? P.rho * Math.exp(-Math.max(0, h) / P.H) : 0;
+      const dx = e.X - P.X, dy = e.Y - P.Y, r = Math.hypot(dx, dy), ux = dx / r, uy = dy / r, vx = e.VX - P.VX, vy = e.VY - P.VY, w = this.turnRate(P), gx = vx + w * dy, gy = vy - w * dx, h = r - P.R - (e.veh ? e.low || 0 : 0), rho = P.rho && h < 45 * P.H ? P.rho * Math.exp(-Math.max(0, h) / P.H) : 0;
       return { P, r, h, ux, uy, vx, vy, vr: vx * ux + vy * uy, vt: ux * vy - uy * vx, gx, gy, gv: Math.hypot(gx, gy), rho, pr: rho / 1.225, g: P.mu / (r * r) };
     }
-    /** The halves of a fairing fall away to the sides. */
-    unveil(e, j) {
-      const v = e.veh, s = v.st[j], f = s.shell; let y = f.y0; for (let i = v.i; i < j; i++) y += v.st[i].len; const none = { fuel: 0, cap: 0, Fs: 0, Fv: 0, flow: 0, n: 0, boost: null, legs: false, keep: 0, chute: 0 }, len = f.y1 - f.y0 + f.nose;
-      for (const side of [1, -1]) this.cast(e, { ...none, items: [{ k: 'half', side: -side, d: f.d, at: 0, len, nose: f.nose, from: -1 }], dry: f.m / 2, len, d: f.d / 2 }, side * 0.25, { shell: true }, y, side * 0.12); Rocketry.bare(s); this.trim(); this.sort(); this.told(e, 'open_'); this.h = Math.min(this.h || 0.1, 0.1);
+    /** Does something to a craft that may change its shape; what comes off flies on as a craft of its own. */
+    change(e, fn, { kick = 1, of = {} } = {}) {
+      const v = e.veh, th = e.th, c = Math.sin(th), s = -Math.cos(th), ox = e.X - (c * v.cx - s * v.cy), oy = e.Y - (s * v.cx + c * v.cy), X0 = e.X, Y0 = e.Y, VX = e.VX, VY = e.VY, w = e.w || 0, on = e.phase === 'pad', E = fn(v) || { away: [], bare: [] };
+      const at = (q, cx, cy) => { q.X = ox + c * cx - s * cy; q.Y = oy + s * cx + c * cy; q.VX = VX - w * (q.Y - Y0); q.VY = VY + w * (q.X - X0); }; if (v.parts.length) at(e, v.cx, v.cy); const made = [];
+      for (const u of E.away || []) { const o = this.cast(e, u, of); at(o, u.cx, u.cy); o.th = th; o.w = w; const dx = o.X - e.X, dy = o.Y - e.Y, d = Math.hypot(dx, dy) || 1, k = kick / (1 + u.M / v.M); o.VX += (dx / d) * k; o.VY += (dy / d) * k; e.VX -= ((dx / d) * k * u.M) / v.M; e.VY -= ((dy / d) * k * u.M) / v.M; made.push(o); o.letGo = e.id; o.letAt = this.t; }
+      for (const f of E.bare || []) for (const side of [1, -1]) { const p = Rocketry.fresh('half', { w: f.w / 2, h: f.h, shape: f.shape, r: f.r, flip: side < 0 }), [x, y] = Rocketry.turn(f, (side * f.w) / 4, 0); p.x = x; p.y = y; p.id = 0; const u = Rocketry.craftOf([p], [], []), o = this.cast(e, u, { shell: true }); at(o, x, y); o.th = th; const a = th - Math.PI / 2 + f.r * RAD; o.VX += side * 2.5 * Math.cos(a) - 0.8 * c; o.VY += side * 2.5 * Math.sin(a) - 0.8 * s; o.w = -side * 0.12; made.push(o); }
+      if (made.length) { if (on && v.parts.length) { e.phase = 'fly'; e.pad = null; } this.trim(); this.sort(); for (const o of made) o.low = o.main ? this.lowOf(o, ...unit(o.X - o.main.X, o.Y - o.main.Y)) : 0; this.h = Math.min(this.h || 0.02, 0.02); } else if (on) this.stand(e); return E;
     }
-    /** A piece that comes off e and flies on by itself: st, so far up from its bottom and to the side. */
-    cast(e, st, side, of, up = 0, spin = 0) {
-      const c = Math.cos(e.th), q = Math.sin(e.th), d = { id: `${e.id}/${(this.shedCount = (this.shedCount || 0) + 1)}`, c: { id: '', type: 'part', props: {}, name: '' }, def: null, p: { ideal: true, plan: '', color: e.p.color, thrust: 0, am: 0.005 }, world: this, ends: [], P: [[0, 0]], X: e.X + c * up + side * -q * st.d, Y: e.Y + q * up + side * c * st.d, VX: e.VX - c * 1.5 - side * q * 8, VY: e.VY - q * 1.5 + side * c * 8, dv: 0, F: 0, flow: 0, flowB: 0, felt: 0, cda: 0, m0: Math.max(1, st.dry), trail: [], th: e.th, w: spin, hold: '', turnTo: 0, phase: 'fly', hot: 0, qmax: 0, shed: [], site: e.site, veh: { st: [st], i: 0, thr: 0, open: 0, armed: false, alone: true }, from: e.id, of };
-      d.i = this.move.length; this.move.push(d); this.small.push(d); this.shedding.push(d); return d;
+    /** A craft of its own, from some of the parts of another one. What had docked before gets its own name back. */
+    cast(e, veh, of = {}) {
+      const back = this.els.get(veh.parts[0]?.own), d = back?.docked ? Object.assign(back, { gone: false, docked: null }) : { id: `${e.id.split('/')[0]}/${(this.shedCount = (this.shedCount || 0) + 1)}`, c: { id: '', type: 'part', props: {}, name: '' }, def: null, p: { ideal: true, plan: '', color: e.p.color, thrust: 0, am: 0.005, pilot: 'hand', self: e.p.self, dir: e.p.dir, h: e.p.h }, world: this, ends: [], P: [[0, 0]], X: e.X, Y: e.Y, trail: [], site: e.site, from: e.id };
+      Object.assign(d, { VX: e.VX, VY: e.VY, dv: 0, F: 0, flow: 0, felt: 0, cda: 0, cla: 0, mom: 0, m0: veh.M, th: e.th, w: 0, hold: '', turnTo: 0, phase: 'fly', hot: 0, qmax: 0, veh, of, apart: this.t, down: null, boom: null, pad: null, landed: false, burn: null, aim: null, use: null, auto: null }); if (!back?.docked) veh.alone = !veh.ctrl;
+      if (!veh.ctrl && veh.tanks.some((g) => g.keep && g.fuel > 0) && veh.parts.some((p) => p.k === 'engine')) { d.auto = 'land'; for (const p of veh.parts) if (p.k === 'engine') p.on = true; veh.thr = 0; }
+      if (!this.move.includes(d)) { this.move.push(d); this.small.push(d); if (d.c.type === 'part') this.shedding.push(d); } this.move.forEach((o, i) => { o.i = i; }); return d;
     }
-    /** Lets the current stage (or its side boosters) go. They fly on by themselves. */
-    drop(e, boosters = false) {
-      const v = e.veh, s = Rocketry.now(v); if (!s || (boosters ? !s.boost : v.i >= v.st.length - 1)) return false;
-      const c = Math.cos(e.th), q = Math.sin(e.th), make = (st, side) => {
-        const d = { id: `${e.id}/${(this.shedCount = (this.shedCount || 0) + 1)}`, c: { id: '', type: 'part', props: {}, name: '' }, def: null, p: { ideal: true, plan: '', color: e.p.color, thrust: 0, am: 0.005 }, world: this, ends: [], P: [[0, 0]], X: e.X + side * -q * s.d, Y: e.Y + side * c * s.d, VX: e.VX - c * 1.5 - side * q * 3, VY: e.VY - q * 1.5 + side * c * 3, dv: 0, trail: [], th: e.th, w: boosters ? side * 0.25 : 0.03 + 0.05 * ((this.shedCount * 0.618) % 1), hold: '', turnTo: 0, phase: 'fly', hot: 0, qmax: 0, shed: [], site: e.site, veh: { st: [st], i: 0, thr: 0, open: 0, armed: st.chute > 0, alone: true }, from: e.id, of: boosters ? { n: v.i + 1, side } : { n: v.i } };
-        if (st.legs && st.fuel > 0 && st.Fv > 0) { d.auto = 'land'; d.w = 0; } d.i = this.move.length; this.move.push(d); this.small.push(d); this.shedding.push(d);
-      };
-      if (boosters) { const b = s.boost, one = { items: [], dry: b.dry / 2, fuel: b.fuel / 2, cap: b.cap / 2, len: b.one, d: b.it.d, Fs: 0, Fv: 0, flow: 0, n: 0, boost: null, legs: false, keep: 0, chute: 0, booster: b.it }; s.boost = null; make({ ...one }, 1); if (b.n > 1) make({ ...one }, -1); }
-      else { v.i++; make({ ...s, lit: false }, 0); e.X += c * s.len; e.Y += q * s.len; }
-      this.trim(); this.sort(); this.told(e, 'drop'); this.h = Math.min(this.h || 0.1, 0.1); return true;
-    }
-    /** Not more than a dozen pieces fly along: the oldest ones are forgotten. */
-    trim() { while (this.shedding.length > 12) { const d = this.shedding.shift(); this.small = this.small.filter((o) => o !== d); this.move = this.move.filter((o) => o !== d); } this.move.forEach((o, i) => { o.i = i; }); }
-    told(e, what) { (this.happened ||= []).push({ id: e.id, what, t: this.t }); if (this.happened.length > 40) this.happened.shift(); }
-    /** The next thing in a rocket's order: lights the engine, lets boosters or a stage go and lights the next, opens the parachute. */
+    /** Not more than some thirty pieces fly along: the oldest rubble is forgotten. */
+    trim() { const out = new Set(), junk = this.shedding.filter((o) => !o.veh?.ctrl); for (const o of this.shedding) if (o.gone && !o.docked && !(o.boom && performance.now() - o.boom.at < 9000)) out.add(o); while (junk.length - out.size > 30 && junk.length) out.add(junk.shift()); if (out.size) { this.shedding = this.shedding.filter((o) => !out.has(o)); this.small = this.small.filter((o) => !out.has(o)); this.move = this.move.filter((o) => !out.has(o)); } this.move.forEach((o, i) => { o.i = i; }); }
+    told(e, what, more) { (this.happened ||= []).push({ id: e.id, what, t: this.t, ...more }); if (this.happened.length > 60) this.happened.shift(); }
+    /** The next stage: whatever its parts are for. */
     stage(e) {
-      const v = e.veh, s = v && Rocketry.now(v); if (!s || e.down) return; this.ahead = null;
-      if (!s.lit && s.Fv > 0) { s.lit = true; if (s.boost) s.boost.on = true; if (!v.thr) v.thr = 1; this.told(e, 'light'); return; }
-      if (s.boost && !s.boost.on) { s.boost.on = true; return; }
-      if (s.boost) { this.drop(e, true); return; }
-      if (this.drop(e)) { const q = Rocketry.now(v); if (q.Fv > 0) { q.lit = true; if (q.boost) q.boost.on = true; } return; }
-      if (s.chute && !v.armed) { v.armed = true; this.told(e, 'chute'); }
+      const v = e.veh; if (!v || e.down || !v.stages[v.next]) return null; this.ahead = null; const E = this.change(e, (u) => Rocketry.fire(u)); this.did(e, E); return E;
     }
-    light(e, thr = 1) { const s = Rocketry.now(e.veh); if (!s) return; s.lit = true; if (s.boost) s.boost.on = true; e.veh.thr = thr; }
+    /** One part does what it is for, by itself. */
+    use(e, id) { const v = e.veh, p = v?.by.get(id); if (!p || e.down) return null; this.ahead = null; const E = this.change(e, (u) => Rocketry.act(u, [id], p.k === 'engine' || p.k === 'srb' ? !p.on || p.k === 'srb' : undefined)); this.did(e, E); return E; }
+    did(e, E) { if (!E) return; if (E.lit) { if (!e.veh.thr) e.veh.thr = 1; this.told(e, 'light'); } if (E.away?.length) this.told(e, 'drop', { n: E.away.length }); if (E.bare?.length) this.told(e, 'open_'); if (E.armed) this.told(e, 'chute'); if (E.out && e.phase === 'pad') this.stand(e); }
+    /** Engines on: the next stages, until something burns. */
+    light(e, thr = 1) { const v = e.veh; v.thr = thr; for (let i = 0; i < 9 && !Rocketry.lit(v).length && v.stages[v.next] && !v.stages[v.next].some((q) => Rocketry.ACTS[v.by.get(q)?.k] === 'arm'); i++) { this.stage(e); v.thr = thr; } }
+    /** All its lit engines together, full on: { Fv, Fs, flow, fuel }. */
+    engines(e) { const v = e.veh, out = { Fv: 0, Fs: 0, flow: 0, fuel: 0 }, pools = new Set(); for (const p of v.parts) if (p.on && p.k === 'engine' && Rocketry.fed(v, p)) { const [s, u, f] = Rocketry.engine(p); out.Fs += s; out.Fv += u; out.flow += f; p.feed.forEach((i) => pools.add(i)); } for (const i of pools) out.fuel += Rocketry.usable(v, v.tanks[i]); return out; }
     /** What it does by itself, before each step. */
     guide(e, q) {
-      const v = e.veh, s = Rocketry.now(v), auto = e.auto || e.p.pilot; e.aim = null; if (!s) return;
-      if (v.armed && !v.open && s.chute + v.st.slice(v.i + 1).reduce((a, o) => a + o.chute, 0) > 0 && q.rho > 0.02 && q.h < 7000 && q.vr < 0) { v.open = 0.5 * q.rho * q.gv ** 2 > 25e3 ? 2 : 1; e.openAt = this.t; v.full = 0; this.told(e, v.open === 1 ? 'open' : 'torn'); }
-      if (e.burn) { const b = e.burn; if (b.d === 'c') { const vc = Math.sqrt(q.P.mu / q.r), sg = q.vt < 0 ? -1 : 1, x = -q.uy * vc * sg - q.vx, y = q.ux * vc * sg - q.vy; b.left = Math.hypot(x, y); e.aim = Math.atan2(y, x); if (b.left < 0.05 || (b.most !== undefined && b.left > b.most + 0.5)) { e.burn = null; e.t0 = this.t; v.thr = 0; return; } b.most = Math.min(b.most ?? Infinity, b.left); } else { const [x, y] = this.wayOf(b.d, q.ux, q.uy, q.vx, q.vy); e.aim = Math.atan2(y, x); } this.light(e); return; }
+      const v = e.veh, auto = e.auto || e.p.pilot; e.aim = null; e.shove = null;
+      for (const p of v.parts) if (p.armed && !p.open && (p.k === 'chute' || p.k === 'schute') && q.rho > 0.02 && q.h < 7000 && q.vr < 0) { p.open = 0.5 * q.rho * q.gv ** 2 > 25e3 && !this.cheats.hard ? 2 : 1; p.openAt = this.t; p.full = 0.05; this.told(e, p.open === 1 ? 'open' : 'torn'); }
+      if (!v.ctrl && !e.auto) return;
+      if (e.burn) {
+        const b = e.burn; if (b.d === 'c' || b.d === 'm') { const T = b.d === 'm' ? this.one(b.of) : null; let x, y; if (b.d === 'm') { if (!T) { e.burn = null; return; } x = T.VX - e.VX; y = T.VY - e.VY; } else { const vc = Math.sqrt(q.P.mu / q.r), sg = q.vt < 0 ? -1 : 1; x = -q.uy * vc * sg - q.vx; y = q.ux * vc * sg - q.vy; } b.left = Math.hypot(x, y); e.aim = Math.atan2(y, x); if (b.left < 0.05 || (b.most !== undefined && b.left > b.most + 0.5)) { e.burn = null; e.t0 = this.t; v.thr = 0; return; } b.most = Math.min(b.most ?? Infinity, b.left); }
+        else { const [x, y] = this.wayOf(b.d, q.ux, q.uy, q.vx, q.vy); e.aim = Math.atan2(y, x); } this.light(e); if (Math.abs(wrap(e.aim - e.th - (v.face || 0))) > 0.15) v.thr = 0.0001; return;
+      }
       if (e.phase === 'up') { const d = this.steer(e, q); if (d) { e.aim = Math.atan2(d[1], d[0]); this.light(e); } return; }
       if (auto === 'land') { if (e.phase === 'pad') v.thr = 0; else this.settle(e, q); return; }
+      if (auto === 'dock' && !e.berthed && e.phase !== 'pad') { this.berth(e, q); return; }
       if (e.phase === 'orbit') { v.thr = 0; const [x, y] = this.wayOf('f', q.ux, q.uy, q.vx, q.vy); e.aim = Math.atan2(y, x); }
     }
+    /** What is still to burn, worked out now and then: that takes a while. */
+    stillTo(e) { const v = e.veh, old = this.t - (e.planAt ?? -1e9); if (!e.toBurn || e.planNext !== v.next || old > Math.max(0.4, Math.min(4, (e.togo || 60) / 25)) || old < 0) { e.toBurn = Rocketry.plan(v); e.planAt = this.t; e.planNext = v.next; } return e.toBurn; }
     /** The way up into an orbit: over and out of the air, then so that it is at the height, neither rising nor falling, just as it is fast enough. */
     steer(e, q) {
-      const { P, h, vr, r, ux, uy } = q, s = e.p.dir === 'cw' ? -1 : 1, tx = -uy * s, ty = ux * s, vt = q.vt * s, goal = e.p.h * 1000, thin = P.rho ? Math.max(20e3, 7 * P.H) : 2e3, L = Rocketry.phases(e.veh); if (!L.length) return null;
-      const a = L[0].F / L[0].m0; let up;
+      const { P, h, vr, r, ux, uy } = q, s = e.p.dir === 'cw' ? -1 : 1, tx = -uy * s, ty = ux * s, vt = q.vt * s, goal = e.p.h * 1000, thin = P.rho ? Math.max(20e3, 7 * P.H) : 2e3, L = this.stillTo(e); if (!L.length) return null;
+      const now_ = this.engines(e), a = (now_.Fv || L[0].F) / e.veh.M; let up;
       if (h < thin && P.rho) { const w = this.turnRate(P) * r * s; up = Math.sin((Math.PI / 2) * (1 - 0.72 * Math.sqrt(Math.max(0, h - 300) / thin))); if (Math.hypot(vr, vt - w) < 40) up = 1; }
       else {
         // how long that still takes, from what its stages can do
@@ -202,45 +215,95 @@
     }
     /** How high above the ground it would come to a stop, braking from now on with so much throttle. */
     stops(e, q, thr) {
-      const s = Rocketry.now(e.veh), P = q.P; let x = q.ux * q.r, y = q.uy * q.r, vx = q.vx, vy = q.vy, m = Rocketry.mass(e.veh); const w = this.turnRate(P), cd = Rocketry.drag(e.veh, Math.PI) / 1; let fuel = s.fuel;
+      const s = this.engines(e), P = q.P, v0 = e.veh; let x = q.ux * q.r, y = q.uy * q.r, vx = q.vx, vy = q.vy, m = v0.M; const w = this.turnRate(P), cd = this.cheats.air ? 0 : Rocketry.flow(v0, -Math.PI / 2).D, base = P.R + (e.low || 0); let fuel = s.fuel; const flow = this.cheats.fuel ? 0 : s.flow;
       for (let i = 0; i < 400; i++) {
-        const r = Math.hypot(x, y), h = r - P.R, gx = vx + w * y, gy = vy - w * x, v = Math.hypot(gx, gy), rho = P.rho ? P.rho * Math.exp(-Math.max(0, h) / P.H) : 0, F = fuel > 0 ? Math.max(0, s.Fv - (s.Fv - s.Fs) * (rho / 1.225)) * thr : 0, a = F / m + (0.5 * rho * v * v * cd) / m, up = (gx * x + gy * y) / r;
+        const r = Math.hypot(x, y), h = r - base, gx = vx + w * y, gy = vy - w * x, v = Math.hypot(gx, gy), rho = P.rho ? P.rho * Math.exp(-Math.max(0, h) / P.H) : 0, F = fuel > 0 ? Math.max(0, s.Fv - (s.Fv - s.Fs) * (rho / 1.225)) * thr : 0, a = F / m + (0.5 * rho * v * v * cd) / m, up = (gx * x + gy * y) / r;
         if (v < 2 || up > -0.3) return h; if (h < -2e3) return h; const dt = Math.min(5, Math.max(0.02, (0.04 * v) / (a + 0.01))), g = P.mu / (r * r * r);
-        vx += (-g * x - (a * gx) / v) * dt; vy += (-g * y - (a * gy) / v) * dt; x += vx * dt; y += vy * dt; const f = s.flow * thr * dt; if (fuel > 0) { m -= f; fuel -= f; }
+        vx += (-g * x - (a * gx) / v) * dt; vy += (-g * y - (a * gy) / v) * dt; x += vx * dt; y += vy * dt; const f = flow * thr * dt; if (fuel > 0) { m -= f; fuel -= f; }
       }
-      return Math.hypot(x, y) - P.R;
+      return Math.hypot(x, y) - base;
     }
     /** Down to the ground: out of the orbit, then braking as late as it can; or, with a parachute in air, only the first. */
     settle(e, q) {
-      const v = e.veh, P = q.P, o = this.orbit(e), back = Math.atan2(-q.gy, -q.gx), soft = P.rho > 0.1 && v.st.slice(v.i).some((s) => s.chute > 0) && !e.auto, s = Rocketry.now(v), can = s.Fv > 0 && Rocketry.usable(v, s) > 0;
-      const deep = P.R + (soft ? P.H * 4.2 : -Math.max(2e3, P.R * 0.004)); e.aim = back;
-      if (o && o.near > deep && q.h > 200 && can && !e.braking) { e.aim = Math.atan2(-q.vy, -q.vx); this.light(e); e.leaving = true; return; }
+      const v = e.veh, P = q.P, o = this.orbit(e), back = Math.atan2(-q.gy, -q.gx), hood = v.parts.some((p) => p.k === 'chute' || p.k === 'schute'), soft = P.rho > 0.1 && hood && !e.auto, can = this.engines(e).fuel > 0 || (!e.auto && v.stages.slice(v.next).some((g) => g.some((i) => v.by.get(i)?.k === 'engine')));
+      const deep = P.R + (soft ? P.H * 4.2 : -Math.max(2e3, P.R * 0.004)); e.aim = back; if (q.h < 900 || (q.h < 4000 && q.gv < 250)) for (const p of v.parts) if (p.k === 'legs' && !p.out) this.use(e, p.id);
+      if (o && o.near > deep && q.h > 200 && can && !e.braking) { e.aim = Math.atan2(-q.vy, -q.vx); this.light(e, Math.abs(wrap(e.aim - e.th - (v.face || 0))) < 0.15 ? 1 : 0.0001); e.leaving = true; return; }
       if (e.leaving) { v.thr = 0; e.leaving = false; }
-      if (soft) { v.thr = 0; if (v.i < v.st.length - 1 && q.h < Math.max(25 * P.H, 1.5e5) && P.rho) { while (v.i < v.st.length - 1) this.drop(e); } v.armed = true; return; }
-      if (!can) { v.thr = 0; if (v.i < v.st.length - 1) { this.drop(e); } return; }
-      const m = Rocketry.mass(v), F = Math.max(1, s.Fv - (s.Fv - s.Fs) * q.pr), full = clamp((q.g * 3.4 * m) / F, 0.02, 0.85), margin = 24 + 0.02 * q.gv;
+      if (soft) { v.thr = 0; if (q.h < Math.max(25 * P.H, 1.5e5)) for (let i = 0; i < 9 && v.stages[v.next] && !v.parts.some((p) => p.armed); i++) { const g = v.stages[v.next]; if (g.some((n) => ['engine', 'srb'].includes(v.by.get(n)?.k))) { v.next++; const S = g.filter((n) => Rocketry.ACTS[v.by.get(n)?.k] === 'split'); if (S.length) this.change(e, (u) => Rocketry.act(u, S)); } else this.stage(e); } return; }
+      if (!can) { v.thr = 0; return; }
+      if (!this.engines(e).fuel) { this.light(e, 0); v.thr = 0; }
+      const s = this.engines(e), m = v.M, F = Math.max(1, s.Fv - (s.Fv - s.Fs) * q.pr), full = clamp((q.g * 3.4 * m) / F, 0.02, 0.85), margin = 24 + 0.02 * q.gv;
       if (q.vr > 0 && !e.braking) { v.thr = 0; return; }
       if (q.h < 220 && q.gv < 32) {                                       // the last bit: slower and slower, and upright
-        const want = -clamp(q.h * 0.16, 1.2, 14), side = (q.ux * q.gy - q.uy * q.gx), up = q.g + (want - q.vr) * 1.1, over = clamp(-side * 0.5, -0.35 * up, 0.35 * up), ax = up * q.ux - over * q.uy, ay = up * q.uy + over * q.ux; e.aim = Math.atan2(ay, ax); this.light(e, clamp((Math.hypot(ax, ay) * m) / F, 0.01, 1)); e.braking = true; return;
+        const want = -clamp(q.h * 0.16, 1.2, 14), side = (q.ux * q.gy - q.uy * q.gx), up = q.g + (want - q.vr) * 1.1, over = clamp(-side * 0.5, -0.35 * up, 0.35 * up) * clamp((q.h - 1.5) / 6, 0, 1), ax = up * q.ux - over * q.uy, ay = up * q.uy + over * q.ux; e.aim = Math.atan2(ay, ax); v.thr = clamp((Math.hypot(ax, ay) * m) / F, 0.01, 1); if (q.h < 0.25) { v.thr = 0; e.aim = Math.atan2(q.uy, q.ux); } e.braking = true; return;
       }
-      if (!e.braking) { if (this.stops(e, q, full) <= margin * 3) { e.braking = true; this.light(e, full); } else v.thr = 0; return; }
-      if (this.t - (e.checked ?? -1) > 0.2 || !v.thr) { e.checked = this.t; let lo = 0.01, hi = 1; for (let i = 0; i < 7; i++) { const t = (lo + hi) / 2; if (this.stops(e, q, t) > margin) hi = t; else lo = t; } this.light(e, hi); }
+      if (!e.braking) { if (this.stops(e, q, full) <= margin * 3) { e.braking = true; v.thr = full; } else v.thr = 0; return; }
+      if (this.t - (e.checked ?? -1) > 0.2 || !v.thr) { e.checked = this.t; let lo = 0.01, hi = 1; for (let i = 0; i < 7; i++) { const t = (lo + hi) / 2; if (this.stops(e, q, t) > margin) hi = t; else lo = t; } v.thr = hi; }
     }
+
+    /* ----- meeting others, and docking ----- */
+    targetOf(e) { const id = e.target || (e.p.pilot === 'dock' && this.small.find((o) => o !== e && o.c.type === 'rocket')?.id); const T = id ? this.one(id) : null; return T === e ? null : T; }
+    /** The free docking ports of a craft, in the world: { p, x, y, nx, ny }. */
+    ports(e) { const out = []; for (const p of e.veh?.parts || []) if (p.k === 'dock' && !e.veh.joints.some((j) => j.dock && (j.a === p.id || j.b === p.id))) { const o = Rocketry.portOf(p), [x, y] = this.arm(e, o.x, o.y), [a, b] = this.arm(e, o.x + o.nx, o.y + o.ny); out.push({ p, x: e.X + x, y: e.Y + y, nx: a - x, ny: b - y }); } return out; }
+    /** How hard its steering jets can push it (N), and turn it (N·m). */
+    jets(e) { const v = e.veh; let F = 0, T = 0; if (v.rcs === false) return [0, 0]; for (const p of v.parts) if (p.k === 'rcs') { const f = 2500 * (p.h / 0.7) ** 2; F += f; T += f * Math.hypot(p.x - v.cx, p.y - v.cy); } return [F, T]; }
+    /** The burns that bring it to another one in about the same plane of motion: a transfer that arrives when that one is there too, and then its speed. As a plan's text. */
+    meeting(e, T) {
+      const P = e.main, a = this.orbit(e), b = this.orbit(T); if (!P || T.main !== P || !a || !b || !(a.e < 0.3) || !(b.e < 0.3) || Math.sign(a.h) !== Math.sign(b.h)) return null; const r1 = a.a, r2 = b.a, mu = P.mu, id = T.id;
+      if (Math.abs(r2 / r1 - 1) < 0.004) { let f = ((Math.atan2(b.y, b.x) - Math.atan2(a.y, a.x)) * Math.sign(a.h)) % (2 * Math.PI); if (f > Math.PI) f -= 2 * Math.PI; if (f < -Math.PI) f += 2 * Math.PI; const n = Math.max(1, Math.ceil(Math.abs(f) / 0.35)), T1 = b.T * (1 - f / (2 * Math.PI * n)), ax = Math.cbrt(mu * (T1 / (2 * Math.PI)) ** 2), v = Math.sqrt(mu * (2 / a.r - 1 / ax)) - a.v; return `t 0 ${v < 0 ? 'b' : 'f'} ${(Math.abs(v) / 1000).toPrecision(6)}; t ${(T1 * n - 1).toFixed(1)} f 0; close ${id} m`; }
+      const at = (r1 + r2) / 2, ang = 180 * (1 - Math.sqrt((at / r2) ** 3)), dv = Math.sqrt(mu * (2 / r1 - 1 / at)) - Math.sqrt(mu / r1); return `ahead ${id} ${(ang * Math.sign(a.h)).toFixed(3)} ${dv < 0 ? 'b' : 'f'} ${(Math.abs(dv) / 1000).toPrecision(7)}; close ${id} m`;
+    }
+    /** When and how near the two come in the time ahead, on their orbits as they are: { t (from now), d, v }. */
+    nearest(e, T) {
+      const a = this.orbit(e), b = this.orbit(T); if (!a || !b || a.P !== b.P) return null; const K = (o, x, y, vx, vy) => { const mu = o.P.mu; return (t) => kepler(mu, x, y, vx, vy, t); }, f = K(a, a.x, a.y, e.VX - a.P.VX, e.VY - a.P.VY), g = K(b, b.x, b.y, T.VX - b.P.VX, T.VY - b.P.VY), span = Math.min(a.T < Infinity ? a.T * 1.5 : 2e5, b.T < Infinity ? b.T * 1.5 : 2e5, 6e6), D = (t) => { const p = f(t), q = g(t); return p && q ? Math.hypot(p[0] - q[0], p[1] - q[1]) : Infinity; }; let best = [0, D(0)]; const N = 240; for (let i = 1; i <= N; i++) { const t = (span * i) / N, d = D(t); if (d < best[1] * 0.999) best = [t, d]; }
+      let lo = Math.max(0, best[0] - span / N), hi = best[0] + span / N; for (let i = 0; i < 28; i++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (D(m1) < D(m2)) hi = m2; else lo = m1; } const t = (lo + hi) / 2, d = D(t); return d <= best[1] ? { t, d } : { t: best[0], d: best[1] };
+    }
+    /** Flies to its target and docks: the burns first, then nearer and nearer, turned the right way, and at last along the port's line. */
+    berth(e, q) {
+      const T = this.targetOf(e), v = e.veh; v.thr = 0; if (!T || T.main !== e.main) return; const dx = T.X - e.X, dy = T.Y - e.Y, d = Math.hypot(dx, dy), ux = e.VX - T.VX, uy = e.VY - T.VY;
+      if (e.met !== T.id && d > 6000) { const p = this.meeting(e, T); e.met = T.id; if (p) { e.made = readPlan(p); e.todo = null; this.waiting(e); e.next = 0; e.t0 = this.t; } } if (this.waiting(e) && d > 4000) { e.aim = Math.atan2(q.vy, q.vx); return; } e.todo = null; e.made = [];
+      const A = this.ports(e)[0], B = this.ports(T).sort((a, b) => Math.hypot(a.x - e.X, a.y - e.Y) - Math.hypot(b.x - e.X, b.y - e.Y))[0], [F] = this.jets(e), am = F / v.M; let gx = T.X, gy = T.Y, off = T.veh ? T.veh.R + v.R + 12 : 30, slow = 0, free = 0;
+      if (A && B) {
+        const side = (e.X - B.x) * B.nx + (e.Y - B.y) * B.ny, lx = e.X - B.x - side * B.nx, ly = e.Y - B.y - side * B.ny, wide = Math.hypot(lx, ly), arm = Math.hypot(A.x - e.X, A.y - e.Y), th = Math.atan2(-B.ny, -B.nx) - (Math.atan2(A.ny, A.nx) - e.th); e.aim = d < 400 + off ? th + (v.face || 0) : null; const turned = e.aim !== null && Math.abs(wrap(th - e.th)) < 0.06;
+        if (side < arm + 2 && wide > 2.5 && d < off * 3) { const s = Math.sign(lx * -B.ny + ly * B.nx) || 1; gx = B.x - B.ny * s * (off + 4) + B.nx * (arm + 14); gy = B.y + B.nx * s * (off + 4) + B.ny * (arm + 14); if (side > arm - 4 && wide < off * 3) { gx = B.x + B.nx * (arm + 14); gy = B.y + B.ny * (arm + 14); } } else { const near = turned && Math.hypot(A.x - B.x - side * 0, 0) >= 0 && wide < 0.5 + 0.1 * Math.max(0, side - arm); const gap = (A.x - B.x) * B.nx + (A.y - B.y) * B.ny, stand = near ? -0.3 : 14; gx = e.X + (B.x + B.nx * stand - A.x); gy = e.Y + (B.y + B.ny * stand - A.y); if (near) slow = Math.max(0.25, Math.min(1.2, gap * 0.08)); } free = 0;
+      } else { const l = d || 1; gx = T.X - (dx / l) * off; gy = T.Y - (dy / l) * off; }
+      void free; const rx = gx - e.X, ry = gy - e.Y, r = Math.hypot(rx, ry) || 1e-6, a0 = Math.max(am, 0.02), top = slow || Math.min(r > 1500 ? 40 : r > 300 ? 12 : 3, Math.sqrt(1.2 * a0 * r) + 0.05, r / 4 + 0.05), wx = (rx / r) * top - ux, wy = (ry / r) * top - uy, w = Math.hypot(wx, wy);
+      if (r > 250 && w > 1.5 && (this.engines(e).fuel > 0 || v.stages.slice(v.next).some((g) => g.some((i) => v.by.get(i)?.k === 'engine')))) { e.aim = Math.atan2(wy, wx); if (Math.abs(wrap(e.aim - e.th - (v.face || 0))) < 0.1) { this.light(e, 1); const f = this.engines(e).Fv / v.M; v.thr = clamp(w / Math.max(0.01, f * 1.2), 0.005, 1); } return; }
+      if (!F) { if (!e.saidJets) { e.saidJets = true; this.wrong(`${e.c.name || 'Rocket'}: it needs steering jets to dock`, e.c.id ? e : this.els.get(e.from) || e); this.news = true; } return; } const k = Math.min(am, w / 0.8) / (w || 1); e.shove = [wx * k, wy * k];
+    }
+    /** Do two of its ports meet another's? They become one craft. */
+    dockings() {
+      const C = this.small.filter((e) => e.veh && !e.gone && !e.down && e.main && e.veh.parts.some((p) => p.k === 'dock')); for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) {
+        const a = C[i], b = C[j]; if (a.main !== b.main || (a.phase === 'pad' && b.phase === 'pad') || Math.hypot(a.X - b.X, a.Y - b.Y) > a.veh.R + b.veh.R + 3) continue; if ((a.letGo === b.id || b.letGo === a.id) && this.t - Math.max(a.letAt || -99, b.letAt || -99) < 15) continue;
+        for (const p of this.ports(a)) for (const q of this.ports(b)) { const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy), f = p.nx * q.nx + p.ny * q.ny; if (d > 1.6 || f > -0.9) continue; const v = Math.hypot(a.VX - b.VX, a.VY - b.VY); if (d < 0.32 && f > -1.01 && f < -0.965 && v < 1.6) { this.dock(a, b, p.p, q.p); return true; }
+          if (v < 1.6 && d > 0.05) { const k = 0.12 * this.lastH, m = a.veh.M + b.veh.M; a.VX += (dx / d) * k * (b.veh.M / m) * 2; a.VY += (dy / d) * k * (b.veh.M / m) * 2; b.VX -= (dx / d) * k * (a.veh.M / m) * 2; b.VY -= (dy / d) * k * (a.veh.M / m) * 2; } }
+      } return false;
+    }
+    /** b's parts become parts of a, port on port. */
+    dock(a, b, p, q) {
+      if (!this.els.has(a.id) && this.els.has(b.id)) [a, b, p, q] = [b, a, q, p]; const A = a.veh, B = b.veh, P = Rocketry.portOf(p), Q = Rocketry.portOf(q), t = Math.atan2(-P.ny, -P.nx) - Math.atan2(Q.ny, Q.nx), c = Math.cos(t), s = Math.sin(t), n = Math.max(...A.parts.map((o) => o.id)) + 1, X0 = a.X, Y0 = a.Y;
+      const M = A.M + B.M, vx = (a.VX * A.M + b.VX * B.M) / M, vy = (a.VY * A.M + b.VY * B.M) / M, x = (a.X * A.M + b.X * B.M) / M, y = (a.Y * A.M + b.Y * B.M) / M, L = A.I * a.w + B.I * b.w + A.M * ((a.X - x) * (a.VY - vy) - (a.Y - y) * (a.VX - vx)) + B.M * ((b.X - x) * (b.VY - vy) - (b.Y - y) * (b.VX - vx)); void X0; void Y0;
+      for (const o of A.parts) o.own ??= a.id; for (const o of B.parts) { o.own ??= b.id; const ox = o.x - Q.x, oy = o.y - Q.y; o.x = P.x + c * ox - s * oy; o.y = P.y + s * ox + c * oy; o.r = (((o.r + t / RAD) % 360) + 360) % 360; if (Math.abs(o.r - 360) < 1e-6) o.r = 0; o.id += n; } A.parts.push(...B.parts); A.joints.push(...B.joints.map((j) => ({ ...j, a: j.a + n, b: j.b + n })), { a: p.id, b: q.id, ea: 2, eb: 2, len: 1, dock: true }); A.stages = [...A.stages.slice(0), ...B.stages.slice(B.next).map((g) => g.map((i) => i + n))]; p.docked = q.docked = true; A.home = a.id; const pad = a.phase === 'pad' ? a : b.phase === 'pad' ? b : null; Rocketry.settle(A);
+      a.X = x; a.Y = y; a.VX = vx; a.VY = vy; a.w = clamp(L / A.I, -0.5, 0.5); b.gone = true; b.docked = a.id; b.F = 0; A.thr = 0; a.auto = null; a.todo = null; a.burn = null; a.aim = null; a.shove = null; a.berthed = b.berthed = true; if (pad) { a.phase = 'fly'; a.pad = null; } this.sort(); this.told(a, 'dock', { with: b.id }); this.ahead = null; this.h = 0.02;
+    }
+
     /** What pushes it in the step to come, and how long that step may be. */
     ready_(e, most) {
-      const v = e.veh, P = e.main; e.F = e.flow = e.flowB = 0; e.felt = 0; if (!v || !P || e.down || e.gone) return most;
-      const q = (e.see = this.sight(e)); if (e.phase !== 'pad' && (P.rho ? q.rho < 3e-5 : q.h > 1500)) for (let j = v.i; j < v.st.length; j++) if (v.st[j].shell) this.unveil(e, j);
-      if (!(e.phase === 'pad' && e.p.pilot === 'orbit')) this.guide(e, q);
-      if (e.aim !== null && e.aim !== undefined) e.th = e.aim;
-      const [F, f, fb] = Rocketry.push(v, q.pr), s = Rocketry.now(v); e.m0 = Rocketry.mass(v); e.F = F; e.flow = f + fb; e.flowB = fb;
-      if (e.phase === 'pad') { if (F / e.m0 > q.g) { e.phase = 'fly'; if (e.p.pilot === 'orbit' && !e.auto) e.phase = 'up'; e.X += q.ux * 0.01; e.Y += q.uy * 0.01; e.off = this.t; this.told(e, 'off'); } else { if (F) this.spend(e, Math.min(most, 0.5)); e.F = 0; } }
-      if (v.open === 1) v.full = clamp((this.t - e.openAt) / 14, 0.05, 1);                                  // (it fills little by little)
-      e.cda = q.rho ? Rocketry.drag(v, q.gv > 1 ? e.th - Math.atan2(q.gy, q.gx) : 0) / e.m0 : 0;
-      const near = q.h < 3e3 && q.vr < 0 ? Math.max(0.02, (q.h + 0.5) / (-q.vr + 1) / 3) : Infinity; most = Math.min(most, near);
-      if (F) { most = Math.min(most, q.rho > 1e-4 || e.braking ? 0.25 : 1); if (f) most = Math.min(most, Math.max(1e-3, Rocketry.usable(v, s) / f)); if (fb) most = Math.min(most, Math.max(1e-3, s.boost.fuel / fb)); if (e.phase === 'up' && e.togo) most = Math.min(most, Math.max(0.01, e.togo / 4)); if (e.burn) most = Math.min(most, Math.max(1e-3, e.flow ? (e.m0 / e.flow) * (1 - Math.exp((-e.burn.left * e.flow) / F)) : 1)); }
-      else if (q.rho > 1e-6) most = Math.min(most, v.open === 1 ? 0.1 : 0.5); if (e.phase !== 'pad' && e.c.type !== 'part' && (e.turnTo || Math.abs(e.w) > 1e-3) && (e.aim === null || e.aim === undefined)) most = Math.min(most, 0.1);
+      const v = e.veh, P = e.main; e.F = e.flow = 0; e.felt = 0; e.cda = e.cla = e.mom = 0; if (!v || !P || e.down || e.gone || !v.parts.length) return most; const C = this.cheats; [e.ux, e.uy] = unit(e.X - P.X, e.Y - P.Y); e.low = this.lowOf(e, e.ux, e.uy);
+      const q = (e.see = this.sight(e)); if (!(e.phase === 'pad' && RISES(e.p) && !e.landed)) this.guide(e, q);
+      const U = (e.use = Rocketry.push(v, q.pr)); e.m0 = v.M; e.F = U.F; e.flow = C.fuel ? 0 : U.flow; e.fd = U.F ? Math.atan2(U.fy, U.fx) - Math.PI / 2 : 0;
+      if (e.phase === 'pad') { const lift = U.F * Math.cos((e.pad.tilt || 0) + e.fd); if (lift / e.m0 > q.g) { e.phase = 'fly'; e.pad = null; if (RISES(e.p) && !e.auto) e.phase = 'up'; e.X += q.ux * 0.01; e.Y += q.uy * 0.01; e.off = this.t; e.landed = false; this.told(e, 'off'); } else { e.F = 0; if (U.F) most = Math.min(most, 0.5); } }
+      for (const p of v.parts) if (p.open === 1) p.full = clamp((this.t - p.openAt) / 14, 0.05, 1);                                  // (it fills little by little)
+      if (q.rho && q.gv > 0.3 && !C.air && e.phase !== 'pad') { const a = Math.atan2(q.gy, q.gx) - e.th + Math.PI / 2, f = Rocketry.flow(v, a), k = Rocketry.mach(q.gv / 330), o = Rocketry.canopy(v); e.cda = (f.D * k) / e.m0; e.cla = (f.L * k) / e.m0; e.mom = (f.M - (v.cx * f.fy - v.cy * f.fx)) * k; if (o) { const A = 1.5 * o.A, x = -Math.cos(a) * A, y = -Math.sin(a) * A; e.cda += A / e.m0; e.mom += (o.x - v.cx) * y - (o.y - v.cy) * x; e.hung = true; } else e.hung = false; }
+      const near = q.h < 3e3 && q.vr < 0 ? Math.max(1 / 60, (q.h + 0.2) / (-q.vr + 1) / 3) : Infinity; most = Math.min(most, near); if (e.phase !== 'pad' && q.h < 1.5) most = Math.min(most, 1 / 60);
+      if (U.F) { most = Math.min(most, q.rho > 1e-4 || e.braking ? 0.25 : 1); if (!C.fuel) most = Math.min(most, Math.max(1e-3, Rocketry.lasts(v, U))); if (e.phase === 'up' && e.togo) most = Math.min(most, Math.max(0.01, e.togo / 4)); if (e.burn) most = Math.min(most, Math.max(1e-3, e.flow ? (e.m0 / e.flow) * (1 - Math.exp((-e.burn.left * e.flow) / e.F)) : e.burn.left / (e.F / e.m0))); }
+      else if (q.rho > 1e-6) most = Math.min(most, e.hung ? 0.1 : 0.5); if (e.phase !== 'pad' && v.ctrl && (e.turnTo || Math.abs(e.w) > 1e-3 || e.shove || e.push)) most = Math.min(most, 0.1); if (e.aim !== null && e.aim !== undefined && Math.abs(wrap(e.aim - e.th - (v.face || 0))) > 0.05) most = Math.min(most, 0.25);
+      // steering jets: by hand (e.push: ahead, to the left), or as it needs them
+      if (e.push && v.ctrl && !e.shove) { const [F] = this.jets(e), a = e.th + (v.face || 0), k = F / v.M; e.shove = [k * (e.push[0] * Math.cos(a) - e.push[1] * Math.sin(a)), k * (e.push[0] * Math.sin(a) + e.push[1] * Math.cos(a))]; } if (e.phase === 'pad') e.shove = null;
       return most;
     }
+    /** Drives on its wheels: along the ground, no faster than is good for it. */
+    drives(e, h) { const v = e.veh, W = v.parts.filter((p) => p.k === 'wheel'); if (!W.length) return; const want = v.ctrl ? -(e.turnTo || 0) * 14 : 0; e.drive = (e.drive || 0) + clamp(want - (e.drive || 0), -2.5 * h, 2.5 * h); if (Math.abs(e.drive) < 1e-3) { e.drive = 0; return; } const P = e.pad.on; e.pad.a -= (e.drive * h) / P.R; for (const p of W) p.roll = (p.roll || 0) - ((p.flip ? -1 : 1) * e.drive * h) / (p.w / 2); }
 
     /* ----- the forces ----- */
     /** Accelerations at the state y (x, y, vx, vy of each), at the time dt after this step's start. */
@@ -261,9 +324,9 @@
           const P = e.main, p = P.i * 4, dx = y[o] - y[p], dy = y[o + 1] - y[p + 1], r = Math.hypot(dx, dy), h = r - P.R;
           if (P.rho && h < 45 * P.H && e.c.type !== 'comet') {
             const w = this.turnRate(P), vx = y[o + 2] - y[p + 2] + w * dy, vy = y[o + 3] - y[p + 3] - w * dx, v = Math.hypot(vx, vy), rho = P.rho * Math.exp(-Math.max(0, h) / P.H);
-            const D = e.veh ? e.cda : e.p.am || 0.005; ax -= 0.5 * rho * D * v * vx; ay -= 0.5 * rho * D * v * vy; if (dt === 0) e.q = 0.5 * rho * v * v;
+            const D = e.veh ? e.cda : e.p.am || 0.005, L = e.veh ? e.cla : 0, k = 0.5 * rho * v; ax -= k * (D * vx + L * vy); ay -= k * (D * vy - L * vx); if (dt === 0) e.q = 0.5 * rho * v * v;
           } else if (dt === 0) e.q = 0;
-          if (e.veh) { if (e.F) { const a = e.F / (e.m0 - e.flow * dt); ax += a * Math.cos(e.th); ay += a * Math.sin(e.th); } }
+          if (e.veh) { if (e.F) { const a = e.F / (e.m0 - e.flow * dt), t = e.th + e.fd; ax += a * Math.cos(t); ay += a * Math.sin(t); } if (e.shove) { ax += e.shove[0]; ay += e.shove[1]; } }
           else if (e.burn) { const m = e.m0 - e.flow * dt, a = (e.p.thrust * 1000) / m, [ux, uy] = this.wayOf(e.burn.d, dx, dy, y[o + 2] - y[p + 2], y[o + 3] - y[p + 3]); ax += a * ux; ay += a * uy; e.felt = a; }
           if (e.keeps) { const [tx, ty, tvx, tvy, w] = this.place_(e, y), K = 6 * w; const cx = -K * K * (y[o] - tx) - 2 * K * (y[o + 2] - tvx), cy = -K * K * (y[o + 1] - ty) - 2 * K * (y[o + 3] - tvy); ax += cx; ay += cy; if (dt === 0) e.nudge = Math.hypot(cx, cy); }
         }
@@ -311,7 +374,7 @@
     pace() {
       let most = Infinity; if (this.settings.gentle === false) return most;
       for (const e of this.small) {
-        if (!e.veh || e.gone || e.down || !e.main) continue; const q = this.sight(e), by = e.auto || e.p.pilot, on = e.phase === 'pad';
+        if (!e.veh || e.gone || e.down || !e.main) continue; const q = this.sight(e), by = e.auto || e.p.pilot, on = e.phase === 'pad'; if (!on && q.h < 60 && q.gv > 0.5) most = Math.min(most, 4); if (!on && e.veh.ctrl) for (const o of this.small) if (o !== e && o.veh && !o.gone && !o.down && o.main === e.main && (o.veh.ctrl || !o.from) && Math.hypot(o.X - e.X, o.Y - e.Y) < 250 + o.veh.R + e.veh.R) most = Math.min(most, 10);
         if (by === 'orbit' && (e.phase === 'up' || (on && !e.landed && e.p.wait * 60 - this.t <= 1e-6))) most = Math.min(most, q.h < 12e3 ? 3 : 10);
         else if (by === 'land' && !on) most = Math.min(most, q.h < 3e3 ? 2 : q.h < 2e4 ? 4 : q.h < 1.5e5 ? 10 : e.F > 0 ? 30 : Infinity);
         else if (e.burn || e.F > 0) most = Math.min(most, 30);
@@ -328,10 +391,10 @@
         if (this.halt) { this.halt = false; if (this.paced) break; }              // (an engine has been lit: from here on more slowly)
         let most = end - this.t; plan = this.small.filter((e) => e.c.type !== 'comet');
         for (const e of plan) {
-          if (e.phase === 'pad' && !e.gone && !e.landed && e.p.pilot === 'orbit' && !e.auto) { const w = Math.max(0, e.p.wait * 60 - this.t); if (w <= 0) { if (!Rocketry.now(e.veh)?.lit) this.halt = true; this.light(e); } else most = Math.min(most, w); }
+          if (e.phase === 'pad' && !e.gone && !e.landed && RISES(e.p) && !e.auto) { const w = Math.max(0, e.p.wait * 60 - this.t); if (w <= 0) { if (!Rocketry.lit(e.veh).length) this.halt = true; this.light(e); } else most = Math.min(most, w); }
           const b = this.waiting(e); if (b && b.w === 't') { const w = e.t0 + b.v - this.t; if (w <= 1e-6) { this.ignite(e, b); continue; } most = Math.min(most, w); }
         }
-        const watch = plan.filter((e) => { const b = this.waiting(e); return b && b.w !== 't'; }).map((e) => [e, this.waiting(e), this.sign(e, this.waiting(e))]);
+        most = this.closing(most); const watch = plan.filter((e) => { const b = this.waiting(e); return b && b.w !== 't'; }).map((e) => [e, this.waiting(e), this.sign(e, this.waiting(e))]);
         const keep = watch.length ? this.move.map((e) => [e.X, e.Y, e.VX, e.VY]) : null;
         let h = this.once(most);
         // Something awaited happened within this step: back, and just up to it.
@@ -345,7 +408,7 @@
         this.t += h;
         for (const e of plan) if (this.small.includes(e)) this.spend(e, h);
         if (this.dust.length) this.drift(h);
-        this.meet(); this.sort();
+        this.meet(h); this.sort();
         if (this.fire) { const [e, b] = this.fire; this.fire = null; this.ignite(e, b); }
         for (const e of plan) if (e.phase === 'pad') this.stand(e);
         this.track();
@@ -358,22 +421,23 @@
     run(h) { let left = h; const was = this.h; for (let i = 0; i < 60 && left > 1e-9; i++) left -= this.once(left); this.h = was; }
 
     /* ----- the burns ----- */
-    waiting(e) { if (!e.p.plan || e.p.pilot === 'land' || e.phase === 'pad' || e.phase === 'up' || e.gone || e.down || e.burn) return null; if (e.t0 === undefined) e.t0 = this.t; e.todo ||= readPlan(e.p.plan); return e.todo[e.next || 0] || null; }
+    waiting(e) { if ((!e.p.plan && !e.todo && !e.made) || e.p.pilot === 'land' || e.phase === 'pad' || e.phase === 'up' || e.gone || e.down || e.burn) return null; if (e.t0 === undefined) e.t0 = this.t; e.todo ||= e.made?.map((q) => ({ ...q })) || readPlan(e.p.plan); return e.todo[e.next || 0] || null; }
     /** What changes its sign when it is time. */
     sign(e, b) {
       const P = e.main; if (!P) return null;
       const dx = e.X - P.X, dy = e.Y - P.Y, vx = e.VX - P.VX, vy = e.VY - P.VY;
       if (b.w === 'near' || b.w === 'far') return [dx * vx + dy * vy, P];
       if (b.w === 'h') return [Math.hypot(dx, dy) - P.R - b.v * 1000, P];
-      const q = this.els.get(b.of) || [...this.els.values()].find((o) => o.c.name === b.of); if (!q || q.X === undefined || q === e) return null;
+      const q = this.one(b.of) || [...this.els.values()].find((o) => o.c.name === b.of); if (!q || q.X === undefined || q === e) return null; if (b.w === 'close') return q.main === P ? [(q.X - e.X) * (q.VX - e.VX) + (q.Y - e.Y) * (q.VY - e.VY), P] : null;
       const c = q.main && q.main !== P && P.main === q.main ? [P.main, P] : [P, e];      // (from a planet to another planet: as the planet it is at sees it)
       const a = Math.atan2(q.Y - c[0].Y, q.X - c[0].X) - Math.atan2(c[1].Y - c[0].Y, c[1].X - c[0].X) - b.v * RAD; return [Math.sin(a), P, Math.cos(a)];
     }
-    crossed(b, s0, s1) { if (s0[1] !== s1[1]) return false; if (b.w === 'near') return s0[0] < 0 && s1[0] >= 0; if (b.w === 'far') return s0[0] > 0 && s1[0] <= 0; return s0[0] !== 0 && s0[0] * s1[0] <= 0 && (b.w !== 'ahead' || s1[2] > 0); }
+    crossed(b, s0, s1) { if (s0[1] !== s1[1]) return false; if (b.w === 'near' || b.w === 'close') return s0[0] < 0 && s1[0] >= 0; if (b.w === 'far') return s0[0] > 0 && s1[0] <= 0; return s0[0] !== 0 && s0[0] * s1[0] <= 0 && (b.w !== 'ahead' || s1[2] > 0); }
     ignite(e, b) {
       e.next = (e.next || 0) + 1; e.t0 = this.t;
       const P = e.main; if (!P) return; if (e.veh) this.halt = true;
-      if (b.d === 'c' && e.veh) { e.burn = { d: 'c', dv: 1, left: 1 }; return; }
+      if ((b.d === 'c' || b.d === 'm') && e.veh) { e.burn = { d: b.d, of: b.of, dv: 1, left: 1 }; return; }
+      if (b.d === 'm') { const T = this.one(b.of); if (T) this.push(e, T.VX - e.VX, T.VY - e.VY); return; }
       if (b.d === 'c') { const dx = e.X - P.X, dy = e.Y - P.Y, r = Math.hypot(dx, dy), vx = e.VX - P.VX, vy = e.VY - P.VY, s = dx * vy - dy * vx < 0 ? -1 : 1, v = Math.sqrt(P.mu / r), wx = (-s * v * dy) / r, wy = (s * v * dx) / r; this.push(e, wx - vx, wy - vy); return; }
       const dv = b.dv * 1000; if (!dv) return;
       if (e.veh) { e.burn = { d: b.d, dv, left: dv }; return; }
@@ -391,26 +455,15 @@
     /** What a step of h used, and what comes after. */
     spend(e, h) {
       if (e.veh) {
-        const v = e.veh, s = Rocketry.now(v), P = e.main; if (!s || !P || e.down) return; const f = e.flow - e.flowB, dv = e.F && e.flow ? (e.F / e.flow) * Math.log(e.m0 / Math.max(1, e.m0 - e.flow * h)) : 0; e.felt = e.F ? e.F / e.m0 : 0;
-        if (s.boost && e.flowB) s.boost.fuel = Math.max(0, s.boost.fuel - e.flowB * h); if (f) s.fuel = Math.max(0, s.fuel - f * h); if (e.phase !== 'pad') e.dv += dv;
-        const q = e.see || this.sight(e), own = e.p.pilot === 'hand' && !e.auto, let_ = !own || e.p.self; e.qmax = Math.max(e.qmax, e.q || 0); if (e.phase === 'pad') { if (s.boost && s.boost.fuel <= 0) s.boost = null; return; }
-        if (e.q) e.felt = Math.max(e.felt, e.q * 2 * 0.5 * e.cda);
-        if (e.burn && e.burn.d !== 'c') { e.burn.left -= dv; if (e.burn.left <= 1e-4 * e.burn.dv + 1e-3) { e.burn = null; e.t0 = this.t; v.thr = 0; } }
-        // turning: by hand, by what it is told to hold, and by the air
-        if (e.aim === null || e.aim === undefined) {
-          let want = e.turnTo || 0; const top = v.st.slice(v.i).some((o) => o.rcs) ? 0.6 : e.F ? 0.35 : v.st.slice(v.i).some((o) => o.capsule || o.probe) ? 0.3 : 0.16, H = e.hold;
-          if (!want && H && !e.auto) { const [x, y] = H === 'u' ? [q.ux, q.uy] : H === 'l' ? [-q.uy * (q.vt < 0 ? -1 : 1), q.ux * (q.vt < 0 ? -1 : 1)] : this.wayOf(H, q.ux, q.uy, ...(q.h < 0.02 * P.R || q.rho > 1e-3 ? [q.gx, q.gy] : [q.vx, q.vy])), a = q.gv < 3 ? Math.atan2(q.uy, q.ux) : Math.atan2(y, x), off = Math.atan2(Math.sin(a - e.th), Math.cos(a - e.th)); want = clamp(4 * off - 4.5 * e.w, -1, 1); }
-          else if (!want && !e.auto && e.c.type !== 'part') want = clamp(-3 * e.w, -1, 1);
-          const L = Rocketry.length(v), aoa = q.gv > 5 ? e.th - Math.atan2(q.gy, q.gx) : 0, fin = s.grid && Math.cos(aoa) < 0 ? -1 : v.st.slice(v.i).some((o) => o.fins) ? 1 : s.shield || v.st.length - v.i === 1 && s.capsule ? -0.8 : v.alone ? 0.3 : -0.12, wind = e.q ? (-6 * fin * e.q * s.d * s.d * Math.sin(aoa)) / (e.m0 * Math.max(3, L)) : 0;
-          const k = Math.min(1, h); e.w += ((e.c.type === 'part' ? 0 : want * top) + wind) * h; e.w *= Math.exp(-h * ((e.q || 0) * s.d * L * 0.02) / e.m0 - (e.q ? 0.05 * h : 0)); e.w = clamp(e.w, -2.5, 2.5); e.th += e.w * h; void k;
-        } else e.w = 0;
-        // the heat of the air rushing by (Sutton and Graves), and how much it can take
-        if (q.rho > 1e-9) { const flux = 1.74e-4 * Math.sqrt(q.rho / Math.max(0.1, s.d / 2)) * q.gv ** 3, can = s.shield && Math.cos(e.th - Math.atan2(q.gy, q.gx)) < 0 ? 1.5e7 : 6e5; e.flux = flux; e.hot = Math.max(0, e.hot + (flux / can - 1) * h * (flux > can ? 1 : 0.3)); if (e.hot > 8) { this.lose(e, 'burn'); return; } } else { e.flux = 0; e.hot = 0; }
-        if (s.boost && s.boost.on && s.boost.fuel <= 1e-6 * s.boost.cap && let_) this.drop(e, true);
-        if (s.lit && s.Fv > 0 && Rocketry.usable(v, s) <= 1e-6 * s.cap + 1e-3 && !(s.boost?.fuel > 0)) {
-          if (v.i < v.st.length - 1 && let_ && (e.phase === 'up' || e.burn || own || e.p.pilot === 'land')) { this.drop(e); const n = Rocketry.now(v); if (n.Fv > 0 && v.thr > 0) { n.lit = true; if (n.boost) n.boost.on = true; } }
-          else if (e.phase === 'up' || e.burn) { const r = q.r, vc = Math.sqrt(P.mu / r); if (e.burn) this.empty(e); else { this.wrong(`${e.c.name}: the fuel ran out before it was in orbit`, e); this.news = true; } e.phase = 'fly'; e.burn = null; e.todo = []; void vc; }
-        }
+        const v = e.veh, P = e.main, C = this.cheats; if (!P || e.down || e.gone || !v.parts.length) return; const U = e.use, dv = e.F ? (e.flow ? (e.F / e.flow) * Math.log(e.m0 / Math.max(1, e.m0 - e.flow * h)) : (e.F / e.m0) * h) : 0; e.felt = e.F ? e.F / e.m0 : 0;
+        if (U?.F && !C.fuel) Rocketry.burn(v, U, h); if (e.pumping) { const { a, b } = e.pumping, B = v.tanks[b], x = Rocketry.pump(v, a, b, Math.max(20, 0.03 * (v.tanks[a]?.cap || 0)) * h); if (!(x > 0) || !B) e.pumping = null; }
+        if (e.phase !== 'pad') e.dv += dv; const q = e.see || this.sight(e), own = e.p.pilot === 'hand' && !e.auto; e.qmax = Math.max(e.qmax, e.q || 0); if (e.phase === 'pad') { this.drives(e, h); return; }
+        if (e.q) e.felt = Math.max(e.felt, Math.hypot(e.F / e.m0, e.q * Math.hypot(e.cda, e.cla)));
+        if (e.burn && e.burn.d !== 'c' && e.burn.d !== 'm') { e.burn.left -= dv; if (e.burn.left <= 1e-4 * e.burn.dv + 1e-3) { e.burn = null; e.t0 = this.t; v.thr = 0; } }
+        this.turns(e, q, h); if (!C.heat) this.heat(e, q, h); else { e.flux = 0; e.hot = 0; for (const p of v.parts) p.hot = 0; } if (e.gone || e.down) return;
+        // the next stage by itself: when what it lets go is empty
+        const let_ = !own || e.p.self; if (let_ && v.stages[v.next] && (e.phase === 'up' || e.burn || (own && v.thr > 0 && v.parts.some((p) => p.on))) && Rocketry.due(v, q.rho < 3e-5)) this.stage(e);
+        else if ((e.phase === 'up' || e.burn) && !Rocketry.lit(v).length && !v.stages.slice(v.next).some((g) => g.some((i) => ['engine', 'srb'].includes(v.by.get(i)?.k)))) { if (e.burn) this.empty(e); else { this.wrong(`${e.c.name}: the fuel ran out before it was in orbit`, e); this.news = true; } e.phase = 'fly'; e.burn = null; e.todo = []; }
         if (e.phase === 'up') { const z = this.sight(e), vt = z.vt * (e.p.dir === 'cw' ? -1 : 1); if (vt >= Math.sqrt(P.mu / z.r) * 0.99998 && z.h > Math.min(e.p.h * 600, 1e5)) { e.phase = 'orbit'; e.t0 = this.t; e.orbitAt = this.t; v.thr = 0; this.told(e, 'orbit'); } }
         return;
       } else if (e.burn) {
@@ -419,8 +472,57 @@
         if (e.burn.left <= 1e-6 * e.burn.dv) { e.burn = null; e.t0 = this.t; }
       }
     }
+    /** How it turns: its engines' push beside its middle, the air, and what it does against that (engines that swivel, wheels inside, jets). */
+    turns(e, q, h) {
+      const v = e.veh, qd = q.rho && !this.cheats.air ? 0.5 * q.rho * q.gv ** 2 : 0; e.jet = 0;
+      if (e.aim !== null && e.aim !== undefined) { const off = wrap(e.aim - e.th - (v.face || 0)), most = (e.auto || e.phase === 'up' || q.h < 3000 ? 0.9 : 0.35) * h; e.th += clamp(off, -most, most); e.w = 0; return; }
+      const out = (e.use?.M || 0) + qd * (e.mom || 0); let T = 0; const [, jt] = this.jets(e);
+      if (v.ctrl) {
+        const wheels = v.parts.reduce((s, p) => { const T = Rocketry.ITEMS[p.k]; return T.wheel ? s + T.wheel * (p.w / T.w) ** 2 : s; }, 0) * 1e4, acc = clamp((wheels + jt + (e.use?.turn || 0)) / v.I, 0.1, 1.1); let al;
+        if (e.turnTo) al = e.turnTo * acc * (Math.sign(e.w) === e.turnTo && Math.abs(e.w) > 0.7 ? 0 : 1);
+        else if (e.hold) { const T_ = this.targetOf(e), H = e.hold, s = q.vt < 0 ? -1 : 1, low = q.h < 0.02 * q.P.R || q.rho > 1e-3, w = H === 'u' ? [q.ux, q.uy] : H === 'l' ? [-q.uy * s, q.ux * s] : H === 't' || H === 'a' ? (T_ ? [(T_.X - e.X) * (H === 'a' ? -1 : 1), (T_.Y - e.Y) * (H === 'a' ? -1 : 1)] : [q.ux, q.uy]) : H === 'm' ? (T_ ? [T_.VX - e.VX, T_.VY - e.VY] : [q.ux, q.uy]) : this.wayOf(H, q.ux, q.uy, ...(low ? [q.gx, q.gy] : [q.vx, q.vy])), a = (H === 'f' || H === 'b') && low && (q.gv < 3 || (H === 'f' && q.gv < 70 && q.vr > 0.985 * q.gv)) ? Math.atan2(q.uy, q.ux) : Math.atan2(w[1], w[0]), off = wrap(a - e.th - (v.face || 0)); if (!e.use?.F && qd < 1 && Math.abs(off) < 0.03 && Math.abs(e.w) < 0.02) { e.th += off; e.w = 0; e.still = true; return; } const rate = Math.sign(off) * Math.min(Math.sqrt(1.1 * acc * Math.abs(off)), 0.7, Math.abs(off) * 1.6); al = (rate - e.w) / 0.3; } else { if (!e.use?.F && qd < 1 && Math.abs(e.w) < 2e-3) { e.w = 0; return; } al = -e.w / 0.3; }
+        T = clamp(al * v.I - out, -acc * v.I, acc * v.I); e.jet = jt && Math.abs(al) > 0.03 ? Math.sign(T) : 0;
+      }
+      e.w += ((T + out) / v.I) * h; e.w *= Math.exp(-h * ((qd * widestOf(v) * v.R ** 2 * 0.25) / v.I / Math.max(20, q.gv) + (e.hung ? 0.8 : 0))); e.w = clamp(e.w, -4, 4); e.th += e.w * h;
+    }
+    /** The heat of the air rushing by (Sutton and Graves): what goes first gets it, and shelters the rest. A part that has had too much is gone. */
+    heat(e, q, h) {
+      const v = e.veh; e.flux = 0; if (!(q.rho > 1e-9) || q.gv < 600) { if (e.hot) { let m = 0; for (const p of v.parts) { p.hot = Math.max(0, (p.hot || 0) - 0.3 * h); m = Math.max(m, p.hot); } e.hot = m; } return; }
+      const f = Rocketry.flow(v, Math.atan2(q.gy, q.gx) - e.th + Math.PI / 2), hit = new Map(f.skin); let m = 0; const dead = []; e.flux = 1.74e-4 * Math.sqrt(q.rho / Math.max(0.1, widestOf(v) / 2)) * q.gv ** 3;
+      for (const p of v.parts) { const s = hit.get(p) || 0, own = Math.max(0.02, p.w * Math.min(p.w, p.h)), k = Math.min(1, s / (0.12 * own)), flux = k * 1.74e-4 * Math.sqrt(q.rho / Math.max(0.15, p.w / 2)) * q.gv ** 3, can = Rocketry.ITEMS[p.k].heat || 6e5; p.hot = Math.max(0, (p.hot || 0) + (flux / can - 1) * h * (flux > can ? 1 : 0.3)); m = Math.max(m, p.hot); if (p.hot > 8) dead.push(p.id); }
+      e.hot = m; if (dead.length) this.breaks(e, dead, 'burn');
+    }
+    /** Parts of it are destroyed; what hung on them comes loose. */
+    breaks(e, ids, how) {
+      const v = e.veh, L = ids.map((i) => v.by.get(i)).filter(Boolean); if (!L.length) return; const had = v.ctrl, on = e.main; for (const p of L) { const [x, y] = this.arm(e, p.x, p.y); (this.bangs ||= []).push({ on, a: Math.atan2(e.Y + y - on.Y, e.X + x - on.X) - this.turnRate(on) * this.t, r: Math.hypot(e.X + x - on.X, e.Y + y - on.Y), t: this.t, at: performance.now(), d: Math.min(12, Math.max(1, p.b)), X: e.X + x, Y: e.Y + y, VX: e.VX, VY: e.VY, how }); } if (this.bangs?.length > 40) this.bangs.splice(0, 20);
+      if (L.length === v.parts.length) { this.lose(e, how, e.main, e.see?.gv || 0); return; } this.change(e, (u) => { u.parts = u.parts.filter((p) => !L.includes(p)); return { away: Rocketry.part(u), bare: [] }; }, { kick: 1.5, of: { bit: true } }); this.told(e, 'broke', { n: L.length, how }); if (had && !e.veh.ctrl) { this.told(e, how); if (e.c.type === 'rocket') { this.wrong(how === 'burn' ? `${e.c.name}: it burned up in the air` : `${e.c.name}: nobody can control it any more`, e); this.news = true; } e.phase = e.phase === 'pad' ? 'pad' : 'fly'; e.burn = null; e.todo = []; }
+    }
+    /** On the ground: its lowest points push back and rub, hard knocks break what hits; once it is still, it stands. */
+    touch(e, P, dt) {
+      const v = e.veh, w = this.turnRate(P), C = this.cheats, [ux, uy] = unit(e.X - P.X, e.Y - P.Y), r0 = Math.hypot(e.X - P.X, e.Y - P.Y), c = Math.sin(e.th), s = -Math.cos(e.th), pts = []; e.low = this.lowOf(e, ux, uy); const gap = r0 - P.R - e.low; if (gap > 0.03) { e.rest = 0; return; } const gvx = P.VX - w * (e.Y - P.Y), gvy = P.VY + w * (e.X - P.X);
+      for (const [x, y, p] of v.feet) { const dx = x - v.cx, dy = y - v.cy, rx = c * dx - s * dy, ry = s * dx + c * dy, n = rx * ux + ry * uy; if (n > -e.low + 0.06) continue; const V = [e.VX - gvx - e.w * ry, e.VY - gvy + e.w * rx]; pts.push({ rx, ry, p, vn: V[0] * ux + V[1] * uy, jn: 0, jt: 0 }); } if (!pts.length) return; const hit = Math.max(0, ...pts.map((o) => -o.vn)), all = Math.hypot(e.VX - gvx, e.VY - gvy);
+      if (this.scene.blind && hit > 0.5) { e.hit = all; e.down = { on: P, a: Math.atan2(uy, ux), t: this.t }; e.phase = 'down'; return; } if (hit > 0.4) e.touch = Math.max(hit, this.t - (e.touchAt ?? -9) < 3 ? e.touch || 0 : 0), e.touchAt = this.t;
+      if (!C.hard) { if (Math.max(hit, all * 0.7) > 45) { this.lose(e, 'crash', P, all); return; } const soft = v.parts.some((p) => p.open === 1) ? 1.6 : 1, dead = [...new Set(pts.filter((o) => -o.vn > Rocketry.ITEMS[o.p.k].hold * soft + (o.p.k === 'legs' && !o.p.out ? -5 : 0)).map((o) => o.p.id))]; if (dead.length) { const loss = 0.75; this.breaks(e, dead, 'crash'); if (e.gone || e.down) return; e.VX = gvx + (e.VX - gvx) * loss; e.VY = gvy + (e.VY - gvy) * loss; return; } }
+      const m = v.M, I = v.I, tx = -uy, ty = ux; for (let it = 0; it < 10; it++) for (const o of pts) { const mu = o.p.k === 'wheel' ? 0.06 : 0.75; let vx = e.VX - gvx - e.w * o.ry, vy = e.VY - gvy + e.w * o.rx, rn = o.rx * uy - o.ry * ux, kn = 1 / m + (rn * rn) / I, j = -(vx * ux + vy * uy) / kn, j1 = Math.max(0, o.jn + j); j = j1 - o.jn; o.jn = j1; e.VX += (j * ux) / m; e.VY += (j * uy) / m; e.w += (rn * j) / I; vx = e.VX - gvx - e.w * o.ry; vy = e.VY - gvy + e.w * o.rx; const rt = o.rx * ty - o.ry * tx, kt = 1 / m + (rt * rt) / I; let f = -(vx * tx + vy * ty) / kt; const f1 = clamp(o.jt + f, -mu * o.jn, mu * o.jn); f = f1 - o.jt; o.jt = f1; e.VX += (f * tx) / m; e.VY += (f * ty) / m; e.w += (rt * f) / I; }
+      if (gap < 0) { e.X -= ux * gap * 0.9; e.Y -= uy * gap * 0.9; } const vv = Math.hypot(e.VX - gvx, e.VY - gvy), still = vv < 0.35 && Math.abs(e.w) < 0.03; e.rest = still ? (e.rest || 0) + dt : 0; const L = pts.map((o) => o.rx * tx + o.ry * ty), over = Math.min(...L) <= 0.02 && Math.max(...L) >= -0.02;
+      if (e.rest > 0.5 && over) { const tilt = wrap(e.th - Math.atan2(uy, ux)); if (e.F && (e.F / m) * Math.cos(tilt + e.fd) > (e.see?.g || 9.8)) return; this.pad(e, P, Math.atan2(uy, ux), tilt); e.landed = true; e.braking = false; e.burn = null; if (e.p.pilot !== 'hand' || e.auto) v.thr = 0; for (const p of v.parts) if (p.open === 1) p.open = 3; this.told(e, 'land'); this.h = 0; }
+    }
+    /** Crafts that run into each other. */
+    bumps() {
+      const C = this.small.filter((e) => e.veh && !e.gone && !e.down && e.main && e.veh.parts.length); for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) {
+        const a = C[i], b = C[j]; if (a.main !== b.main || (a.phase === 'pad' && b.phase === 'pad')) continue; const dx = b.X - a.X, dy = b.Y - a.Y; if (dx * dx + dy * dy > (a.veh.R + b.veh.R + 0.5) ** 2) continue; if ((a.from === b.id || b.from === a.id || (a.from && a.from === b.from)) && this.t - Math.max(a.apart || -9, b.apart || -9) < 4) continue;
+        const A = a.veh, B = b.veh, shape = (e, p) => p.hull.map(([x, y]) => { const [u, w] = this.arm(e, x, y); return [u + e.X - a.X, w + e.Y - a.Y]; }), SB = new Map(); let worst = null;
+        for (const p of A.parts) { if (p.in) continue; const [px, py] = this.arm(a, p.x, p.y); if (Math.hypot(px - dx, py - dy) > p.b + B.R) continue; let hp = null; for (const q of B.parts) { if (q.in) continue; const [qx, qy] = this.arm(b, q.x, q.y); if (Math.hypot(qx + dx - px, qy + dy - py) > p.b + q.b) continue; if (p.k === 'dock' && q.k === 'dock') continue; hp ||= shape(a, p); let hq = SB.get(q); if (!hq) SB.set(q, (hq = shape(b, q))); const o = clash(hp, hq); if (o && (!worst || o.d > worst.d)) worst = { ...o, p, q }; } } if (!worst) continue;
+        const { nx, ny, x, y, d, p, q } = worst, ma = a.phase === 'pad' ? 0 : 1 / A.M, mb = b.phase === 'pad' ? 0 : 1 / B.M, ia = ma ? 1 / A.I : 0, ib = mb ? 1 / B.I : 0, bx = x - dx, by = y - dy, rv = [b.VX - b.w * by - a.VX + a.w * y, b.VY + b.w * bx - a.VY - a.w * x], vn = rv[0] * nx + rv[1] * ny, ra = x * ny - y * nx, rb = bx * ny - by * nx;
+        if (vn < 0) { if (this.scene.blind) { a.down = b.down = null; } const J = (-(1.12) * vn) / (ma + mb + ra * ra * ia + rb * rb * ib); a.VX -= J * nx * ma; a.VY -= J * ny * ma; a.w -= ra * J * ia; b.VX += J * nx * mb; b.VY += J * ny * mb; b.w += rb * J * ib; if (-vn > 0.6) this.told(a, 'bump', { v: -vn, with: b.id }); if (a.phase === 'pad' && J / A.M > 0.7) { a.phase = 'fly'; a.pad = null; } if (b.phase === 'pad' && J / B.M > 0.7) { b.phase = 'fly'; b.pad = null; }
+          if (!this.cheats.hard && !this.scene.blind) { const da = -vn > Rocketry.ITEMS[p.k].hold, db = -vn > Rocketry.ITEMS[q.k].hold; if (da) this.breaks(a, [p.id], 'crash'); if (db) this.breaks(b, [q.id], 'crash'); if (da || db) { this.h = 0.01; return; } } }
+        const m = ma + mb || 1, push = Math.min(d, 0.3) * 0.8; a.X -= (nx * push * ma) / m; a.Y -= (ny * push * ma) / m; b.X += (nx * push * mb) / m; b.Y += (ny * push * mb) / m;
+      }
+    }
+    /** How long a step may be for two that come near each other. */
+    closing(most) { const C = this.small.filter((e) => e.veh && !e.gone && !e.down && e.main && e.phase !== 'pad'), D = this.small.filter((e) => e.veh && !e.gone && !e.down && e.main); for (const a of C) for (const b of D) { if (a === b || a.main !== b.main || (!a.veh.ctrl && !b.veh.ctrl)) continue; const dx = b.X - a.X, dy = b.Y - a.Y, vx = b.VX - a.VX, vy = b.VY - a.VY, d = Math.hypot(dx, dy), gap = d - a.veh.R - b.veh.R; if (gap > 2e5) continue; const v = -(dx * vx + dy * vy) / (d || 1); if (gap < 2 && Math.hypot(vx, vy) > 0.01) most = Math.min(most, 1 / 60); else if (v > 0.02) most = Math.min(most, Math.max(1 / 60, gap / (2.5 * v))); } return most; }
     /** What has run into something. */
-    meet() {
+    meet(dt = 0) {
       for (const a of this.big) for (const b of this.big) {
         if (a === b || a.gone || b.gone || a.m < b.m || (a.m === b.m && a.i > b.i)) continue;
         if (Math.hypot(a.X - b.X, a.Y - b.Y) < a.R + b.R) {              // they become one
@@ -429,23 +531,19 @@
           a.m = m; a.mu = G * m; b.gone = true; b.into = a; this.h = 0; this.hits++;
         }
       }
-      for (const e of this.small) {
-        if (e.gone || e.down || e.phase === 'pad') { const D = e.down; if (e.phase === 'pad') this.stand(e); else if (D) { const o = D.on.into || D.on, w = this.turnRate(D.on), a = D.a + w * (this.t - D.t); e.X = o.X + D.on.R * Math.cos(a); e.Y = o.Y + D.on.R * Math.sin(a); e.VX = o.VX - w * (e.Y - o.Y); e.VY = o.VY + w * (e.X - o.X); } continue; }
-        for (const b of this.big) if (!b.gone && Math.hypot(e.X - b.X, e.Y - b.Y) < b.R * (1 - 1e-9)) {
-          if (e.veh && b.c.type !== 'star' && b.c.type !== 'hole') {
-            const q = this.sight(e, b), v = e.veh, s = Rocketry.now(v), tilt = Math.abs(Math.atan2(Math.sin(e.th - Math.atan2(q.uy, q.ux)), Math.cos(e.th - Math.atan2(q.uy, q.ux)))), most = s.legs ? 9 : v.open === 1 && (s.capsule || s.chute) ? 14 : s.capsule ? 7 : 3; e.touch = q.gv;
-            if (q.gv <= most && (tilt < 0.6 || v.open === 1)) { this.pad(e, b); e.landed = true; e.braking = false; e.burn = null; v.thr = 0; if (v.open === 1) v.open = 3; for (const o of v.st) o.lit = false; if (e.c.type === 'rocket' && !e.auto && e.p.pilot === 'orbit') e.landed = true; this.told(e, 'land'); this.h = 0; break; }
-            this.lose(e, 'crash', b, q.gv); break;
-          }
+      for (const e of [...this.small]) {
+        if (e.gone || e.down || e.phase === 'pad') { const D = e.down; if (e.phase === 'pad' && !e.gone) this.stand(e); else if (D) { const o = D.on.into || D.on, w = this.turnRate(D.on), a = D.a + w * (this.t - D.t); e.X = o.X + D.on.R * Math.cos(a); e.Y = o.Y + D.on.R * Math.sin(a); e.VX = o.VX - w * (e.Y - o.Y); e.VY = o.VY + w * (e.X - o.X); } continue; }
+        for (const b of this.big) { if (b.gone) continue; const d = Math.hypot(e.X - b.X, e.Y - b.Y); if (e.veh && b.c.type !== 'star' && b.c.type !== 'hole') { if (d < b.R + e.veh.R + 0.1) { this.touch(e, b, dt); if (e.gone || e.down) break; } continue; } if (d < b.R * (1 - 1e-9)) {
           e.hit = Math.hypot(e.VX - b.VX, e.VY - b.VY); e.down = { on: b, a: Math.atan2(e.Y - b.Y, e.X - b.X), t: this.t }; e.burn = null; e.phase = e.phase && 'down';
           if (e.c.type !== 'comet') { this.wrong(b.c.type === 'hole' ? `${e.c.name}: it fell into the black hole` : `${e.c.name}: it hit ${this.said(b.c)} at ${fmtQ(e.hit / 1000, 'km/s')}`, e); this.news = true; }
           break;
-        }
+        } }
       }
+      if (this.small.filter((e) => e.veh).length > 1) { this.lastH = dt; if (!this.scene.blind) { if (!this.dockings()) this.bumps(); } }
     }
     /** A rocket (or a piece of one) is lost. */
     lose(e, how, b = e.main, v = 0) {
-      e.boom = { a: Math.atan2(e.Y - b.Y, e.X - b.X), r: Math.max(b.R, Math.hypot(e.X - b.X, e.Y - b.Y)), t: this.t, on: b, at: performance.now(), how, v, d: e.veh ? Rocketry.widest(e.veh) : 2, l: e.veh ? Rocketry.length(e.veh) : 4 }; e.hit = v; e.down = { on: b, a: Math.atan2(e.Y - b.Y, e.X - b.X), t: this.t }; e.phase = 'down'; e.burn = null; if (e.veh) e.veh.thr = 0; this.told(e, how); this.h = 0; if (e.c.type !== 'rocket') { e.gone = how === 'burn'; return; }
+      e.boom = { a: Math.atan2(e.Y - b.Y, e.X - b.X), r: Math.max(b.R, Math.hypot(e.X - b.X, e.Y - b.Y) - (how === 'crash' ? e.low || 0 : 0)), t: this.t, on: b, at: performance.now(), how, v, d: e.veh ? Math.max(1, Math.min(Rocketry.widest(e.veh), 14)) : 2, l: e.veh ? Rocketry.length(e.veh) : 4 }; e.hit = v; e.down = { on: b, a: Math.atan2(e.Y - b.Y, e.X - b.X), t: this.t }; e.phase = 'down'; e.burn = null; if (e.veh) e.veh.thr = 0; this.told(e, how); this.h = 0; if (e.c.type !== 'rocket') { e.gone = how === 'burn'; return; }
       this.wrong(how === 'burn' ? `${e.c.name}: it burned up in the air` : `${e.c.name}: it hit ${this.said(b.c)} at ${v < 1000 ? fmtQ(v, 'm/s') : fmtQ(v / 1000, 'km/s')}`, e); this.news = true;
     }
     said(c) { const n = bodyName(c); return WB.l10n ? WB.l10n.t(n) : n; }
@@ -501,9 +599,9 @@
     }
     copyState(o) {
       this.t = o.t; this.h = 0;
-      const own = new Set(['id', 'c', 'def', 'p', 'world', 'main', 'todo']);
-      for (const [id, e] of this.els) { const w = o.els.get(id); if (!w || w.X === undefined) continue; for (const k in w) if (!own.has(k)) e[k] = w[k]; for (const k of ['into']) if (w[k]) e[k] = this.els.get(w[k].id); if (w.veh) e.veh = Rocketry.clone(w.veh); if (w.keeps) e.keeps = { ...w.keeps, P: this.els.get(w.keeps.P.id), Q: this.els.get(w.keeps.Q.id) }; if (w.site) e.site = { ...w.site, on: this.els.get(w.site.on.id) }; e.see = null; e.shed = []; if (w.pad) e.pad = { ...w.pad, on: this.els.get(w.pad.on.id) }; if (w.down) e.down = { ...w.down, on: this.els.get(w.down.on.id) }; e.P = w.P.map((p) => p.slice()); }
-      if (!this.scene.blind) { this.shedCount = o.shedCount; this.happened = o.happened; for (const d of o.shedding) { const n = { ...d, world: this, main: null, see: null, trail: d.trail, veh: Rocketry.clone(d.veh), P: d.P.map((p) => p.slice()) }; for (const k of ['pad', 'site', 'down']) if (n[k]) n[k] = { ...n[k], on: this.els.get(n[k].on.id) }; n.i = this.move.length; this.move.push(n); this.small.push(n); this.shedding.push(n); } }
+      const own = new Set(['id', 'c', 'def', 'p', 'world', 'main', 'todo', 'twins']), mine = new Set(this.shedding); this.shedding = []; this.small = this.small.filter((e) => !mine.has(e)); this.move = this.move.filter((e) => !mine.has(e)); this.move.forEach((e, i) => { e.i = i; });
+      for (const [id, e] of this.els) { const w = o.els.get(id); if (!w || w.X === undefined) continue; for (const k in w) if (!own.has(k)) e[k] = w[k]; for (const k of ['into']) if (w[k]) e[k] = this.els.get(w[k].id); if (w.veh) e.veh = Rocketry.clone(w.veh); if (w.keeps) e.keeps = { ...w.keeps, P: this.els.get(w.keeps.P.id), Q: this.els.get(w.keeps.Q.id) }; if (w.site) e.site = { ...w.site, on: this.els.get(w.site.on.id) }; e.see = null; e.use = null; if (w.pad) e.pad = { ...w.pad, on: this.els.get(w.pad.on.id) }; if (w.down) e.down = { ...w.down, on: this.els.get(w.down.on.id) }; e.P = w.P.map((p) => p.slice()); }
+      { this.shedCount = o.shedCount; this.happened = o.happened; for (const d of o.shedding) { if (this.scene.blind && !d.veh?.ctrl) continue; const n = { ...d, p: { ...d.p }, world: this, main: null, see: null, trail: d.trail, veh: Rocketry.clone(d.veh), P: d.P.map((p) => p.slice()) }; for (const k of ['pad', 'site', 'down']) if (n[k]) n[k] = { ...n[k], on: this.els.get(n[k].on.id) }; n.i = this.move.length; this.move.push(n); this.small.push(n); this.shedding.push(n); } }
       for (const D of this.dust) { const w = o.dust.find((q) => q.e.id === D.e.id && q.n === D.n); if (w) for (const k of ['x', 'y', 'vx', 'vy']) D[k] = w[k]; }
       for (const k of ['fx0', 'fy0', 'fa0']) if (o[k] !== undefined && o.settings.frame === this.settings.frame && o.settings.turn === this.settings.turn) this[k] = o[k];
       if (!!o.out !== this.out) for (const e of this.move) [e.trail, e.trail2] = [e.trail2 || [], e.trail];
@@ -526,10 +624,10 @@
       let A = this.ahead;
       if (!A) {
         const w = new SpaceWorld({ ...this.scene, blind: true, settings: { ...this.settings, trails: false } }); w.copyState(this); w.dust = []; w.errors = []; w.tol = 1e-8;
-        for (const e of this.small) { const f = w.els.get(e.id); if (!f) continue; f.todo = e.todo ? e.todo.map((q) => ({ ...q })) : undefined; f.burn = e.burn && { ...e.burn }; if (f.veh && e.p.pilot === 'hand') { f.veh.thr = 0; f.turnTo = 0; for (const s of f.veh.st) if (s.boost) s.boost.on = false; } }
+        for (const e of this.small) { const f = w.one(e.id); if (!f) continue; f.todo = e.todo ? e.todo.map((q) => ({ ...q })) : undefined; f.burn = e.burn && { ...e.burn }; if (f.veh && e.p.pilot === 'hand') { f.veh.thr = 0; f.turnTo = 0; for (const p of f.veh.parts) p.on = false; } }
         let T = this.settings.ahead * DAY;
         if (!T) for (const e of this.small) {
-          const o = this.orbit(e), pl = readPlan(e.p.plan); if (e.from) continue; if (e.veh && (e.phase === 'pad' || e.phase === 'up')) { T = Math.max(T, e.p.pilot === 'hand' ? 0 : 6500); continue; }
+          const o = this.orbit(e), pl = readPlan(e.p.plan); if (e.from && !e.veh?.ctrl) continue; if (e.veh && (e.phase === 'pad' || e.phase === 'up')) { T = Math.max(T, e.p.pilot === 'hand' ? 0 : 6500); continue; }
           if (!o) continue;
           let q = o.T < Infinity ? o.T * 1.02 : (6 * o.r) / o.v; const wait = pl.reduce((s, b) => s + (b.w === 't' ? b.v : 0), 0);
           if (pl.length) q = Math.max(q * 1.6 + wait, wait * 1.3); T = Math.max(T, q);
@@ -540,7 +638,7 @@
         const seen = new Map(w.small.map((e) => [e.id, e.next || 0]));
         w.onStep = () => {
           for (const e of w.small) {
-            if (e.gone || e.from || !A.paths.has(e.id)) continue; const L = A.paths.get(e.id), q = w.toBoard(e.X, e.Y), l = L[L.length - 1];
+            if (e.gone || !A.paths.has(e.id)) continue; const L = A.paths.get(e.id), q = w.toBoard(e.X, e.Y), l = L[L.length - 1];
             if ((e.next || 0) !== seen.get(e.id)) { seen.set(e.id, e.next); A.marks.push([...q, e.id]); }
             if (e.down) { if (!e.told) { e.told = true; L.push(q); A.marks.push([...q, e.id, 'x']); } continue; }
             if (Math.hypot(q[0] - l[0], q[1] - l[1]) > near_(e, w)) { L.push(q); A.pts++; }
@@ -617,6 +715,17 @@
   }
   /** How far apart (on the board) the points of a path ahead are: close together near the ground, where a whole hop is short. */
   const near_ = (e, w) => (e.main ? clamp((0.1 * (Math.hypot(e.X - e.main.X, e.Y - e.main.Y) - e.main.R)) / w.unit, 2e-5, 0.03) : 0.03);
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; }, widestOf = (v) => Math.min(v.box[2] - v.box[0], v.box[3] - v.box[1]);
+  /** Two outlines (convex) that overlap: how deep, which way out (from the first to the second), and where; or null. */
+  function clash(A, B) {
+    let d = Infinity, nx = 0, ny = 0; for (const [H, s] of [[A, 1], [B, -1]]) for (let i = 0; i < H.length; i++) { const [x1, y1] = H[i], [x2, y2] = H[(i + 1) % H.length], l = Math.hypot(x2 - x1, y2 - y1); if (l < 1e-6) continue; const ex = (y2 - y1) / l, ey = -(x2 - x1) / l; let a = -Infinity, b = Infinity; for (const [x, y] of H) a = Math.max(a, x * ex + y * ey); for (const [x, y] of H === A ? B : A) b = Math.min(b, x * ex + y * ey); const o = a - b; if (o <= 0) return null; if (o < d) { d = o; nx = ex * s; ny = ey * s; } }
+    let x = 0, y = 0, n = 0; const add = (H, K) => { for (const [a, b] of H) if (Rocketry.holds(K, a, b)) { x += a; y += b; n++; } }; add(A, B); add(B, A); if (!n) { const m = (H) => H.reduce((q, p) => [q[0] + p[0] / H.length, q[1] + p[1] / H.length], [0, 0]), a = m(A), b = m(B); x = (a[0] + b[0]) / 2; y = (a[1] + b[1]) / 2; n = 1; } return { d, nx, ny, x: x / n, y: y / n };
+  }
+  /** Where something is on its orbit after t seconds (universal variables). */
+  function kepler(mu, x, y, vx, vy, t) {
+    const r0 = Math.hypot(x, y), v2 = vx * vx + vy * vy, rv = (x * vx + y * vy) / Math.sqrt(mu), al = 2 / r0 - v2 / mu, sm = Math.sqrt(mu); if (al > 0) t %= (2 * Math.PI) / (sm * al ** 1.5); let X = al > 0 ? sm * t * al : (sm * t) / r0; const cs = (z) => (z > 1e-6 ? [(1 - Math.cos(Math.sqrt(z))) / z, (Math.sqrt(z) - Math.sin(Math.sqrt(z))) / Math.sqrt(z) ** 3] : z < -1e-6 ? [(Math.cosh(Math.sqrt(-z)) - 1) / -z, (Math.sinh(Math.sqrt(-z)) - Math.sqrt(-z)) / Math.sqrt(-z) ** 3] : [0.5, 1 / 6]);
+    for (let i = 0; i < 40; i++) { const z = al * X * X, [c, s] = cs(z), r = X * X * c + rv * X * (1 - z * s) + r0 * (1 - z * c), f = X ** 3 * s + rv * X * X * c + r0 * X * (1 - z * s) - sm * t, d = f / r; X -= d; if (!Number.isFinite(X)) return null; if (Math.abs(d) < 1e-7 * Math.abs(X) + 1e-9) break; } const z = al * X * X, [c, s] = cs(z), f = 1 - (X * X * c) / r0, g = t - (X ** 3 * s) / sm; return [f * x + g * vx, f * y + g * vy];
+  }
   const colorOf = (e, g) => (e.color === '#111114' ? g.muted : e.color || TINTS[e.p.color] || g.on);
   /** Where the arrow of a starting speed ends. */
   const aimOf = (c, w) => { const e = w?.els.get(c.id), k = (3.5 * c.props.v * 1000) / (e?.vc || 1e4), a = c.props.way * RAD; return [c.x + Math.max(0.6, k) * Math.cos(a), c.y - Math.max(0.6, k) * Math.sin(a)]; };
@@ -712,23 +821,27 @@
   function planRows(app, host, c) {
     const s = app.section(host.parentNode, 'Burns'), list = readPlan(c.props.plan), save = () => { c.props.plan = writePlan(list); app.commit(); app.refreshInspector(true); };
     const bodies = app.scene.components.filter((o) => MASSIVE.has(o.type)).map((o) => ({ value: o.id, label: bodyName(o) + (o.name ? ` (${o.name})` : '') }));
+    const others = app.scene.components.filter((o) => o !== c && ['craft', 'rocket'].includes(o.type)).map((o) => ({ value: o.id, label: o.name || TYPES[o.type].name }));
     list.forEach((b, i) => {
       const box = document.createElement('div'); box.className = 'burn'; s.appendChild(box);
       const head = document.createElement('div'); head.className = 'burn-head'; head.innerHTML = `<b>${i + 1}</b>`; const x = document.createElement('button'); x.className = 'ibtn'; x.title = 'Delete'; x.innerHTML = ICONS.close; x.onclick = () => { list.splice(i, 1); save(); }; head.appendChild(x); box.appendChild(head);
-      app.row(box, 'When', app.dropdown(Object.entries(WHEN).filter(([k]) => k !== 'ahead' || bodies.length > 1).map(([value, label]) => ({ value, label })), b.w, (v) => { b.w = v; if (v === 'ahead' && !b.of) b.of = bodies[bodies.length - 1].value; save(); }));
-      if (b.w === 'ahead') app.row(box, 'Body', app.dropdown(bodies, bodies.find((q) => q.value === b.of) ? b.of : app.scene.components.find((o) => o.name === b.of)?.id || '', (v) => { b.of = v; save(); }));
+      app.row(box, 'When', app.dropdown(Object.entries(WHEN).filter(([k]) => (k !== 'ahead' || bodies.length + others.length > 1) && (k !== 'close' || others.length || b.w === k)).map(([value, label]) => ({ value, label })), b.w, (v) => { b.w = v; if (v === 'ahead' && !bodies.concat(others).some((o) => o.value === b.of)) b.of = (bodies.length > 1 ? bodies : others)[0].value; if (v === 'close') { b.of = others[0].value; b.d = 'm'; } save(); }));
+      if (b.w === 'close') app.row(box, 'Craft', app.dropdown(others, others.find((q) => q.value === b.of) ? b.of : '', (v) => { b.of = v; save(); }));
+      if (b.w === 'ahead') app.row(box, 'Body', app.dropdown([...bodies, ...others], [...bodies, ...others].find((q) => q.value === b.of) ? b.of : app.scene.components.find((o) => o.name === b.of)?.id || '', (v) => { b.of = v; save(); }));
       if (b.w === 't') app.row(box, i ? 'After the last one' : 'After', app.numberInput(b.v / 3600, 'h', (v) => { b.v = v * 3600; save(); }, { min: 0 }));
       if (b.w === 'h') app.row(box, 'Height', app.numberInput(b.v, 'km', (v) => { b.v = v; save(); }, { min: 0 }));
       if (b.w === 'ahead') app.row(box, 'Ahead by', app.numberInput(b.v, '°', (v) => { b.v = v; save(); }, { min: -360, max: 360 }));
-      app.row(box, 'Which way', app.dropdown(Object.entries(WAY).map(([value, label]) => ({ value, label })), b.d, (v) => { b.d = v; save(); }));
-      if (b.d !== 'c') app.row(box, 'Speed change', app.numberInput(b.dv, 'km/s', (v) => { b.dv = v; save(); }, { min: 0, max: 1000 }));
+      app.row(box, 'Which way', app.dropdown(Object.entries(WAY).filter(([k]) => k !== 'm' || b.w === 'close' || b.d === 'm').map(([value, label]) => ({ value, label })), b.d, (v) => { b.d = v; save(); }));
+      if (b.d !== 'c' && b.d !== 'm') app.row(box, 'Speed change', app.numberInput(b.dv, 'km/s', (v) => { b.dv = v; save(); }, { min: 0, max: 1000 }));
     });
     app.actions(host.parentNode, [['enter', 'Add a burn', () => { list.push(list.length ? { w: 'far', v: 0, d: 'c', dv: 0, of: '' } : { w: 't', v: 0, d: 'f', dv: 0.5, of: '' }); save(); }, 'wide'], ['enter', 'Transfer to a height…', async () => {
       const e = nowHow(app, c), o = e && app.world.orbit(e); if (!o) { app.toast('It must be in orbit around something first'); return; }
       const t = await app.ask('To which height above the ground? (km)', { ok: 'Plan it', input: String(Math.round((o.r - o.P.R) / 1000) * 2) }), h = typeof t === 'string' ? parseQ(t, 'km') : NaN; if (!(h > 0)) return;
       const r1 = o.r, r2 = o.P.R + h * 1000, mu = o.P.mu, dv = (Math.sqrt((2 * mu * r2) / (r1 * (r1 + r2))) - o.v) / 1000; list.length = 0;
       list.push({ w: 't', v: 0, d: dv < 0 ? 'b' : 'f', dv: Math.abs(dv), of: '' }, { w: r2 > r1 ? 'far' : 'near', v: 0, d: 'c', dv: 0, of: '' }); save();
-    }, 'wide'], ...(bodies.length > 1 ? [['enter', 'Transfer to a body…', async () => {
+    }, 'wide'], ...(others.length ? [['enter', 'Meet another craft…', async () => {
+      const id = others.length === 1 ? others[0].value : await app.ask('Which one?', { ok: null, list: others }), e = nowHow(app, c), T = app.world.els.get(id); if (!T || !e) return; const text = T.main && e.main ? app.world.meeting(e, T) : null; if (!text) { app.toast('For that, both need to be in an orbit that is nearly a circle, around the same body, the same way round', null, null, 5000); return; } if (c.type === 'rocket') c.props.target = id; list.length = 0; list.push(...readPlan(text)); save();
+    }, 'wide']] : []), ...(bodies.length > 1 ? [['enter', 'Transfer to a body…', async () => {
       const e = nowHow(app, c), w = app.world; if (!e?.main) return;
       const P = e.main, kids = w.big.filter((b) => b.main === P && !b.gone), aunts = P.main ? w.big.filter((b) => b.main === P.main && b !== P && !b.gone) : [], pick = [...kids, ...aunts]; if (!pick.length) { app.toast('There is no other body here to go to'); return; }
       const id = pick.length === 1 ? pick[0].id : await app.ask('To which body?', { ok: null, list: pick.map((b) => ({ value: b.id, label: bodyName(b.c), say: b.c.name || '' })) }), T = pick.find((b) => b.id === id); if (!T) return;
@@ -751,18 +864,19 @@
       for (const s of [-1, 1]) { ctx.beginPath(); ctx.rect(-r * 0.28, s > 0 ? r * 0.36 : -r * 1.16, r * 0.56, r * 0.8); ctx.fillStyle = '#0a84ff'; ctx.fill(); ctx.strokeStyle = g.fg; ctx.lineWidth = lw; ctx.stroke(); }
       ctx.beginPath(); ctx.moveTo(r, 0); ctx.quadraticCurveTo(r * 0.6, -r * 0.42, -r * 0.7, -r * 0.42); ctx.lineTo(-r * 0.7, r * 0.42); ctx.quadraticCurveTo(r * 0.6, r * 0.42, r, 0); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = g.fg; ctx.lineWidth = lw; ctx.stroke(); ctx.restore();
     } });
-  const PILOT = { orbit: 'Flies itself into orbit', land: 'Comes down and lands', hand: 'You fly it' }, hand = (p) => p.pilot === 'hand', up = (p) => p.pilot === 'orbit' && p.start === 'ground';
+  const ICON_ROCKET = Rocketry.build('cone d=3.7; tank d=3.7 f=50; sep; tank d=3.7 f=60; engine; fins');
+  const PILOT = { orbit: 'Flies itself into orbit', land: 'Comes down and lands', dock: 'Flies to another craft and docks', hand: 'You fly it' }, hand = (p) => p.pilot === 'hand', up = (p) => RISES(p) && p.start === 'ground';
   small({ type: 'rocket', cat: CATS[1], name: 'Rocket', prefix: 'R', desc: 'Built from parts, with stages that separate. It flies itself into orbit, or you fly it', props: [
     { key: 'which', label: 'Design', type: 'select', options: [...Object.keys(Rocketry.PRESETS), 'own'], names: { ...Object.fromEntries(Object.entries(Rocketry.PRESETS).map(([k, v]) => [k, v[0]])), own: 'Your own' }, def: 'two' }, { key: 'design', type: 'multiline', def: Rocketry.PRESETS.two[1], hidden: true, label: 'Its parts, from the top down' },
-    { key: 'pilot', label: 'Pilot', type: 'select', options: ['orbit', 'hand', 'land'], names: PILOT, def: 'orbit' }, { key: 'h', label: 'Orbit at', unit: 'km', def: 250, min: 5, max: 2e6, when: up }, { key: 'wait', label: 'Starts after', unit: 'min', def: 0, min: 0, max: 1e7, when: up }, { key: 'self', label: 'Drops empty stages by itself', type: 'bool', def: true, when: hand },
+    { key: 'pilot', label: 'Pilot', type: 'select', options: ['orbit', 'hand', 'land', 'dock'], names: PILOT, def: 'orbit' }, { key: 'h', label: 'Orbit at', unit: 'km', def: 250, min: 5, max: 2e6, when: up }, { key: 'wait', label: 'Starts after', unit: 'min', def: 0, min: 0, max: 1e7, when: up }, { key: 'target', type: 'text', def: '', hidden: true, label: 'Its target' }, { key: 'self', label: 'Drops empty stages by itself', type: 'bool', def: true, when: hand },
     ...START('ground').map((p) => (p.key === 'start' ? { ...p, options: ['ground', 'orbit', 'speed'], names: { ...p.names, ground: 'On the ground' }, tip: 'On the ground of the nearest body, or already up there' } : p.key === 'dir' ? { ...p, when: (q) => q.start !== 'speed' } : p)),
     { key: 'plan', def: '', type: 'multiline', hidden: true, label: 'Burns once in orbit', tip: 'WHEN [VALUE] WAY [km/s]; …' }, { key: 'color', label: 'Color', type: 'color', def: 'Orange' }],
-    measures: [...HIGH, { key: 'm', label: 'Mass', unit: 't', get: (e, w) => w.massOf(e) / 1000 }, { key: 'fuel', label: 'Fuel in this stage', unit: '%', get: (e) => { const s = Rocketry.now(e.veh); return s?.cap ? (100 * s.fuel) / s.cap : NaN; } }, { key: 'g', label: 'Felt acceleration', unit: 'm/s²', get: (e) => (e.phase === 'pad' && e.main ? e.main.mu / e.main.R ** 2 : e.felt || 0) }, { key: 'q', label: 'Air pressure on its nose', unit: 'Pa', get: (e) => e.q || 0 }],
-    inspect(app, s, c) { app.actions(s.parentNode, [['enter', 'Build it…', () => app.flight.workshop(c), 'wide'], ['enter', 'Fly along', () => app.flight.open(c.id), 'wide']]); planRows(app, s, c); },
+    measures: [...HIGH, { key: 'm', label: 'Mass', unit: 't', get: (e, w) => w.massOf(e) / 1000 }, { key: 'fuel', label: 'Fuel in this stage', unit: '%', get: (e) => { const v = e.veh, L = v?.tanks.filter((g) => v.parts.some((p) => p.on && p.feed?.includes(g.i))) || [], T = L.length ? L : v?.tanks || [], c = T.reduce((s, g) => s + g.cap, 0); return c ? (100 * T.reduce((s, g) => s + g.fuel, 0)) / c : NaN; } }, { key: 'g', label: 'Felt acceleration', unit: 'm/s²', get: (e) => (e.phase === 'pad' && e.main ? e.main.mu / e.main.R ** 2 : e.felt || 0) }, { key: 'q', label: 'Air pressure on its nose', unit: 'Pa', get: (e) => e.q || 0 }],
+    inspect(app, s, c) { app.actions(s.parentNode, [['enter', 'Build it…', () => app.flight.workshop(c), 'wide'], ['enter', 'Fly along', () => app.flight.open(c.id), 'wide']]); if (c.props.pilot === 'dock') { const L = app.scene.components.filter((o) => o !== c && o.type === 'rocket').map((o) => ({ value: o.id, label: o.name || TYPES.rocket.name })); if (L.length) app.row(s, 'Flies to', app.dropdown(L, L.some((o) => o.value === c.props.target) ? c.props.target : L[0].value, (v) => { c.props.target = v; app.commit(); app.refreshInspector(true); })); } planRows(app, s, c); },
     draw(g, c, P, el) {
-      const [x, y] = P[0], ctx = g.ctx, z = px(g), v = el?.veh || Rocketry.build(Rocketry.read(c.id === '_icon' ? 'cone d=3.7; tank d=3.7 f=50; sep; tank d=3.7 f=60; engine; fins' : Rocketry.design(c.props))), L = Rocketry.length(v), big = seen(1.5, g), k = big / Math.max(L, 12); if (el?.down) return;       // (as tall as it can be seen)
+      const [x, y] = P[0], ctx = g.ctx, z = px(g), v = el?.veh || (c.id === '_icon' ? ICON_ROCKET : Rocketry.build(Rocketry.design(c.props))), L = Rocketry.length(v), big = seen(1.5, g), k = big / Math.max(L, 12); if (el?.down || el?.gone || !v.parts.length) return;       // (as tall as it can be seen)
       let a = -Math.PI / 2; if (el?.main) { const w = el.world, [x0, y0] = w.toBoard(el.X, el.Y), u = w.unit, [x1, y1] = w.toBoard(el.X + Math.cos(el.th) * u, el.Y + Math.sin(el.th) * u); a = Math.atan2(y1 - y0, x1 - x0); }
-      ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); ctx.scale(k, -k); if (el && el.phase !== 'pad') ctx.translate(0, -L / 2); Rocketry.draw(ctx, v, { px: 1 / (z * k), color: g.sel ? g.on : TINTS[c.props.color], pr: el?.see?.pr ?? 1, legs: el?.phase === 'pad' || !el, chute: 0.6 }); ctx.restore();
+      const foot = !el || el.phase === 'pad'; ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); ctx.scale(k, -k); ctx.translate(-(foot ? (v.box[0] + v.box[2]) / 2 : v.cx), -(foot ? v.box[1] : v.cy)); Rocketry.draw(ctx, v, { px: 1 / (z * k), color: g.sel ? g.on : TINTS[c.props.color], pr: el?.see?.pr ?? 1, live: !!el }); ctx.restore();
     } });
   /** Where a set of Lagrange points was last drawn: its marks and their names. */
   const marksOf = new WeakMap();
@@ -806,8 +920,8 @@
     divs: [1, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 6 * 3600, 12 * 3600, DAY, 2 * DAY, 5 * DAY, 10 * DAY, 20 * DAY, 50 * DAY, 100 * DAY, 200 * DAY, YEAR, 2 * YEAR, 5 * YEAR, 10 * YEAR, 20 * YEAR, 50 * YEAR, 1e6 * YEAR, 1e7 * YEAR, 5e7 * YEAR],
     rangeOf: (s) => (s.unit > 1e18 ? [1e12, 1e17] : [1, 1e9]),
     keys: { p: 'planet', n: 'moon', u: 'star', b: 'hole', c: 'craft', k: 'rocket', d: 'dust', e: 'comet' },
-    settings: (s) => ({ unit: Number.isFinite(s.unit) && s.unit > 0 ? nearUnit(s.unit) : 1e6, paths: s.paths !== false, trails: s.trails !== false, pulls: !!s.pulls, gr: !!s.gr, ahead: Number.isFinite(s.ahead) ? clamp(s.ahead, 0, 1e12) : 0, frame: id(s.frame), turn: id(s.turn), follow: id(s.follow), outside: !!s.outside, gentle: s.gentle !== false, ...(s.rate2 > 0 && Number.isFinite(s.rate2) ? { rate2: clamp(s.rate2, 1, 1e17) } : {}) }),
-    shape: (scene) => JSON.stringify([scene.settings.unit, scene.settings.frame, scene.settings.turn, ...scene.components.filter((c) => kindOf(c.type) === 'space').map((c) => { const { plan, color, tail, pilot, self, h, wait, ...p } = c.props; return [c.id, c.x, c.y, p]; })]),
+    settings: (s) => ({ unit: Number.isFinite(s.unit) && s.unit > 0 ? nearUnit(s.unit) : 1e6, paths: s.paths !== false, trails: s.trails !== false, pulls: !!s.pulls, gr: !!s.gr, ahead: Number.isFinite(s.ahead) ? clamp(s.ahead, 0, 1e12) : 0, frame: id(s.frame), turn: id(s.turn), follow: id(s.follow), outside: !!s.outside, gentle: s.gentle !== false, ...Object.fromEntries(['cFuel', 'cAir', 'cHeat', 'cHard'].filter((k) => s[k]).map((k) => [k, true])), ...(s.rate2 > 0 && Number.isFinite(s.rate2) ? { rate2: clamp(s.rate2, 1, 1e17) } : {}) }),
+    shape: (scene) => JSON.stringify([scene.settings.unit, scene.settings.frame, scene.settings.turn, ...scene.components.filter((c) => kindOf(c.type) === 'space').map((c) => { const { plan, color, tail, pilot, self, h, wait, target, ...p } = c.props; return [c.id, c.x, c.y, p]; })]),
     /** The first body put on an empty board: a scale that suits it. */
     placed(app, c) {
       const others = app.scene.components.filter((o) => o !== c && kindOf(o.type)), s = app.scene.settings; if (others.length || s.unit !== 1e6) return;
@@ -827,7 +941,9 @@
       app.row(s, 'Show the paths so far', app.toggle(cs.trails, (v) => set('trails', v)));
       app.row(s, 'Arrows for pull and speed', app.toggle(cs.pulls, (v) => set('pulls', v)));
       if (app.scene.components.some((c) => c.type === 'rocket')) app.row(s, 'Slow for launches and landings', app.toggle(cs.gentle !== false, (v) => set('gentle', v))).title = 'While a rocket goes up, burns or lands, time runs only as fast as one can watch';
+      const cheats = app.scene.components.some((c) => c.type === 'rocket') && [['cFuel', 'Endless fuel', 'No fuel is used while this is on. Afterwards the tanks are as full as they were'], ['cAir', 'No air resistance', 'The air neither brakes nor carries rockets. Parachutes still work'], ['cHeat', 'No heat', 'Nothing burns up'], ['cHard', 'Unbreakable', 'However they crash or collide, rockets stay whole']];
       app.row(s, 'Einstein’s correction', app.toggle(cs.gr, (v) => set('gr', v))).title = 'General relativity turns orbits slowly: Mercury’s, and quickly those near a black hole';
+      if (cheats) { const q = app.section(host, 'Cheats'); for (const [k, label, tip] of cheats) app.row(q, label, app.toggle(!!cs[k], (v) => set(k, v))).title = tip; }
     },
     stickers: (item) => [{ key: 'bSpace', items: [item('earthmoon', 'Earth and Moon', () => MADE.earthmoon()), item('inner', 'Inner planets', () => MADE.inner()), item('station', 'Earth with a station', () => MADE.station())] }],
   });

@@ -29,7 +29,7 @@ class LabWorld {
     for (const c of scene.components) { const d = TYPES[c.type]; if (d && !d.annotation && d.kind === scene.kind) this.els.set(c.id, { id: c.id, c, def: d, p: c.props, ends: [], P: pointsOf(c), world: this }); }
   }
   *of(...types) { for (const el of this.els.values()) if (types.includes(el.c.type)) yield el; }
-  wrong(msg, ...els) { this.errors.push({ msg, places: els.map((e) => ({ id: e.id, x: e.c.x, y: e.c.y })) }); }
+  wrong(msg, ...els) { if (!this.errors.some((e) => e.msg === msg)) this.errors.push({ msg, places: els.map((e) => ({ id: e.id, x: e.c.x, y: e.c.y })) }); }
   step(dt) { return this.advance(dt) > 0; }
   advance(T) { this.t += T; return T; }
   copyState(o) { this.t = o.t; }
