@@ -976,15 +976,15 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 .fd-st canvas { width: 26px; height: 26px; flex: none; }
 .fd-st > i { width: 16px; text-align: center; font-size: 0.75rem; flex: none; }
 .fd-st.on > i { color: #ff9500; }
-.fd-ic { display: flex; align-items: center; min-width: 0; }
+.fd-ic { display: flex; flex-wrap: wrap; align-items: center; flex: 1; min-width: 0; }
 .fd-ic em { font-style: normal; font-size: 0.6875rem; font-weight: 600; margin-inline: -1px 4px; }
 .fd-tabs { margin-bottom: 9px; }
 .fd-tabs[hidden] { display: none; }
 .fd-tabs button { flex: 1; font-size: 0.75rem; padding: 0 6px; }
 .fd-rows[hidden], .fd-target[hidden], .fd-tanks[hidden] { display: none; }
-.fd-target { display: grid; gap: 9px; }
-.ft-row { display: flex; gap: 6px; justify-content: space-between; }
-.ft-row .pill-btn { flex: 1; min-height: 34px; height: auto; padding: 4px 8px; font-size: 0.71875rem; line-height: 1.15; }
+.fd-target { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.ft-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; }
+.ft-row .pill-btn { flex: 1 1 40%; min-width: 0; min-height: 34px; height: auto; padding: 4px 8px; font-size: 0.71875rem; line-height: 1.15; }
 .ft-holds, .ft-jets { display: flex; gap: 3px; }
 .ft-row .fd-key { width: 28px; height: 28px; border-radius: 10px; display: grid; place-items: center; touch-action: none; }
 .ft-row .fd-key.on { background: var(--accent); color: #fff; }
@@ -1000,7 +1000,7 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 .fd-st > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .fd-st div > span { display: flex; align-items: center; justify-content: space-between; font-size: 0.6875rem; line-height: 1.1; }
 .fd-st i { font-style: normal; font-weight: 700; }
-.fd-st b { font-weight: 550; color: var(--ink-2); }
+.fd-st b { flex: none; white-space: nowrap; font-weight: 550; color: var(--ink-2); }
 .fd-st u { height: 6px; border-radius: 3px; text-decoration: none; background: linear-gradient(90deg, #30b553 calc(var(--f) * 100%), var(--track, rgba(120, 120, 128, 0.28)) 0); }
 .fd-st u.low { background: linear-gradient(90deg, #ff3b30 calc(var(--f) * 100%), rgba(120, 120, 128, 0.28) 0); }
 .fd-st u.b { background: linear-gradient(90deg, #ff9500 calc(var(--f) * 100%), rgba(120, 120, 128, 0.28) 0); }
@@ -1097,6 +1097,8 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 .st-row.hot { background: rgba(10, 132, 255, 0.16); } .st-gap.hot { background: var(--accent); height: 14px; }
 .st-chip { width: 38px; height: 38px; padding: 3px; border-radius: 10px; background: var(--fill); cursor: grab; touch-action: none; }
 .st-chip canvas { width: 32px; height: 32px; pointer-events: none; }
+:root[data-theme="dark"] :is(.st-chip, .fd-ic, .fk) canvas { filter: brightness(1.7) contrast(0.9); }
+:root[data-theme="dark"] .st-chip { background: rgba(255, 255, 255, 0.2); }
 #ws-stages table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 #ws-stages td { white-space: nowrap; }
 #ws-stages :is(th, td) { padding: 6px 6px; text-align: end; font-weight: 500; }
