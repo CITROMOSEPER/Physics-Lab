@@ -1759,6 +1759,7 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 .rw span { display: grid; gap: 1px; flex: 1; min-width: 0; }
 .rw small { color: var(--ink-2); }
 .rw-warn, .rw small.rw-warn { color: #ff3b30; font-size: 0.75rem; }
+@media (hover: hover) { .mi.rw:hover small, .mi.rw:hover small.rw-warn { color: #fff; } .mi.rw:hover svg { stroke: #fff; } }
 #rw-set { padding: 14px; display: grid; gap: 12px; }
 #rw-track { position: relative; width: 100%; height: 34px; cursor: ew-resize; }
 #rw-track i { position: absolute; top: 5px; bottom: 5px; width: 4px; margin-inline-start: -2px; border-radius: 2px; background: #30b553; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7); pointer-events: none; }
@@ -2125,7 +2126,7 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
     <!-- Credits and version. VERSION RULE (see CLAUDE.md): YYYY.MM.DD.NN, NN = that day's release count. -->
     <footer class="credits">
       <p>Nemes Dániel © 2026-now</p>
-      <p id="app-version">version: 2026.12.26.01.</p>
+      <p id="app-version">version: 2026.12.26.02.</p>
       <p class="credit-links"><a href="https://citromoseper.github.io/Physics-Lab-site/" target="_blank" rel="noopener">Website</a> · <a href="https://citromoseper.github.io/Physics-Lab-site/privacy/" target="_blank" rel="noopener">Privacy</a> · <a href="https://github.com/CITROMOSEPER/Physics-Lab" target="_blank" rel="noopener">GitHub</a> · <a href="#" id="invite-link">Invite others</a> · <a href="#" id="apps-link">Other apps</a></p>
     </footer>
   </div>
