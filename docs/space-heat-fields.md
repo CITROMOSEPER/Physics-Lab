@@ -24,6 +24,7 @@
 - **Knocks**: each kind of part bears a landing speed (a leg 13 m/s, a tank 6). What hits harder breaks, above 45 m/s all of it. Crafts that meet push each other with a restitution of 0.12.
 - **Docking** needs two ports face to face, nearer than 0.3 m, within 15° and slower than 1.6 m/s; from 1.6 m on they draw each other a little.
 - **Meetings** are planned as a Hohmann transfer that arrives when the other one is there (both on nearly circular orbits), and then the difference of the speeds.
+  From there the pilot goes on by itself until it is some 40 m beside the other one, just as fast.
 - **An ion engine** is some ten thousand times stronger than real ones, and says so.
 - **Cheats** (endless fuel, no air resistance, no heat, unbreakable) belong to the board and are kept in its file.
 - **Holding a place** (L1 and the like) is a gentle control that pulls the craft back to its place between the two bodies; the push it takes can be measured. Its fuel isn't counted.

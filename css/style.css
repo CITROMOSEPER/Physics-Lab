@@ -1097,6 +1097,7 @@ body.flight-bar #toast { bottom: var(--flight-b, 150px); }
 .st-row.hot { background: rgba(10, 132, 255, 0.16); } .st-gap.hot { background: var(--accent); height: 14px; }
 .st-chip { width: 38px; height: 38px; padding: 3px; border-radius: 10px; background: var(--fill); cursor: grab; touch-action: none; }
 .st-chip canvas { width: 32px; height: 32px; pointer-events: none; }
+.ws-part span { hyphens: auto; }
 :root[data-theme="dark"] :is(.st-chip, .fd-ic, .fk) canvas { filter: brightness(1.7) contrast(0.9); }
 :root[data-theme="dark"] .st-chip { background: rgba(255, 255, 255, 0.2); }
 #ws-stages table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }

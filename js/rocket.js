@@ -216,7 +216,7 @@ const Rocketry = (() => {
   const ACTS = { engine: 'light', srb: 'light', sep: 'split', ssep: 'split', chute: 'arm', schute: 'arm', fairing: 'bare', legs: 'out', solar: 'out', dock: 'undock' };
   /** Does what these parts are for: { lit, away: [crafts that have come off], armed, bare: [fairings], out }. */
   function act(v, ids, on) {
-    const E = { lit: 0, away: [], armed: 0, bare: [], out: 0 }, cut = new Set(); for (const i of ids) { const p = v.by.get(i); if (!p) continue; const a = ACTS[p.k]; if (a === 'light') { p.on = on ?? true; if (p.on) E.lit++; } else if (a === 'arm') { p.armed = true; v.armed = true; E.armed++; } else if (a === 'out') { p.out = on ?? !p.out; E.out++; } else if (a === 'bare') E.bare.push(p); else if (a) for (const j of opens(v, p)) cut.add(j); }
+    const E = { lit: 0, away: [], armed: 0, bare: [], out: 0 }, cut = new Set(); for (const i of ids) { const p = v.by.get(i); if (!p) continue; const a = ACTS[p.k]; if (a === 'light') { p.on = on ?? true; if (p.on) E.lit++; } else if (a === 'arm') { p.armed = true; v.armed = true; E.armed++; } else if (a === 'out') { p.out = on ?? !p.out; E.out++; } else if (a === 'bare') E.bare.push(p); else if (a) { (E.at ||= []).push([p.x, p.y, p.w]); for (const j of opens(v, p)) cut.add(j); } }
     if (E.bare.length) v.parts = v.parts.filter((p) => !E.bare.includes(p)); if (cut.size) v.joints = v.joints.filter((j) => !cut.has(j)); if (E.bare.length || cut.size) E.away = part(v); else settle(v); return E;
   }
   /** After joints have gone (or parts): v keeps what its control hangs on (or most of it); the rest are crafts of their own. */

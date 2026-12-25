@@ -149,7 +149,7 @@
     lowOf(e, ux, uy) { const c = Math.sin(e.th), s = -Math.cos(e.th), a = ux * c + uy * s, b = -ux * s + uy * c, v = e.veh; let m = Infinity; for (const [x, y] of v.feet) m = Math.min(m, (x - v.cx) * a + (y - v.cy) * b); return m < Infinity ? -m : 0; }
     pad(e, P, a = Math.atan2(e.Y - P.Y, e.X - P.X), tilt = 0) { e.pad = { on: P, a: a - this.turnRate(P) * this.t, tilt }; e.phase = 'pad'; e.site ||= { on: P, a: e.pad.a }; e.drive = 0; e.rest = 0; this.stand(e); }
     /** On the ground: it goes round with the planet. */
-    stand(e) { const P = e.pad.on.into || e.pad.on, w = this.turnRate(P), a = e.pad.a + w * this.t, c = Math.cos(a), s = Math.sin(a); let r = P.R; if (e.veh) { e.th = a + (e.pad.tilt || 0); e.w = 0; e.low = this.lowOf(e, c, s); r += e.low; } e.X = P.X + r * c; e.Y = P.Y + r * s; e.VX = P.VX - w * (e.Y - P.Y); e.VY = P.VY + w * (e.X - P.X); }
+    stand(e) { const P = e.pad.on.into || e.pad.on, w = this.turnRate(P), a = e.pad.a + w * this.t, c = Math.cos(a), s = Math.sin(a); let r = P.R; if (e.veh) { e.th = a + (e.pad.tilt || 0); e.w = 0; e.low = this.lowOf(e, c, s); r += e.low; } e.X = P.X + r * c; e.Y = P.Y + r * s; e.VX = P.VX - w * (e.Y - P.Y) + (e.drive || 0) * s; e.VY = P.VY + w * (e.X - P.X) - (e.drive || 0) * c; }
     massOf(e) { if (e.veh) return e.veh.M; const p = e.p; return p.ideal || p.ideal === undefined ? 1000 : (p.dry + (e.left ?? p.fuel)) * 1000; }
     /** Seen from the body it is at: distance, height (of its lowest point), speeds up and along, against its turning air, the air itself. */
     sight(e, P = e.main) {
@@ -180,7 +180,7 @@
     }
     /** One part does what it is for, by itself. */
     use(e, id) { const v = e.veh, p = v?.by.get(id); if (!p || e.down) return null; this.ahead = null; const E = this.change(e, (u) => Rocketry.act(u, [id], p.k === 'engine' || p.k === 'srb' ? !p.on || p.k === 'srb' : undefined)); this.did(e, E); return E; }
-    did(e, E) { if (!E) return; if (E.lit) { if (!e.veh.thr) e.veh.thr = 1; this.told(e, 'light'); } if (E.away?.length) this.told(e, 'drop', { n: E.away.length }); if (E.bare?.length) this.told(e, 'open_'); if (E.armed) this.told(e, 'chute'); if (E.out && e.phase === 'pad') this.stand(e); }
+    did(e, E) { if (!E) return; if (E.lit) { if (!e.veh.thr) e.veh.thr = 1; this.told(e, 'light'); } if (E.away?.length) { this.told(e, 'drop', { n: E.away.length }); e.puffs = { at: performance.now(), L: E.at || [] }; } if (E.bare?.length) this.told(e, 'open_'); if (E.armed) this.told(e, 'chute'); if (E.out && e.phase === 'pad') this.stand(e); }
     /** Engines on: the next stages, until something burns. */
     light(e, thr = 1) { const v = e.veh; v.thr = thr; for (let i = 0; i < 9 && !Rocketry.lit(v).length && v.stages[v.next] && !v.stages[v.next].some((q) => Rocketry.ACTS[v.by.get(q)?.k] === 'arm'); i++) { this.stage(e); v.thr = thr; } }
     /** All its lit engines together, full on: { Fv, Fs, flow, fuel }. */
@@ -191,12 +191,12 @@
       for (const p of v.parts) if (p.armed && !p.open && (p.k === 'chute' || p.k === 'schute') && q.rho > 0.02 && q.h < 7000 && q.vr < 0) { p.open = 0.5 * q.rho * q.gv ** 2 > 25e3 && !this.cheats.hard ? 2 : 1; p.openAt = this.t; p.full = 0.05; this.told(e, p.open === 1 ? 'open' : 'torn'); }
       if (!v.ctrl && !e.auto) return;
       if (e.burn) {
-        const b = e.burn; if (b.d === 'c' || b.d === 'm') { const T = b.d === 'm' ? this.one(b.of) : null; let x, y; if (b.d === 'm') { if (!T) { e.burn = null; return; } x = T.VX - e.VX; y = T.VY - e.VY; } else { const vc = Math.sqrt(q.P.mu / q.r), sg = q.vt < 0 ? -1 : 1; x = -q.uy * vc * sg - q.vx; y = q.ux * vc * sg - q.vy; } b.left = Math.hypot(x, y); e.aim = Math.atan2(y, x); if (b.left < 0.05 || (b.most !== undefined && b.left > b.most + 0.5)) { e.burn = null; e.t0 = this.t; v.thr = 0; return; } b.most = Math.min(b.most ?? Infinity, b.left); }
+        const b = e.burn; if (b.d === 'c' || b.d === 'm') { const T = b.d === 'm' ? this.one(b.of) : null; let x, y; if (b.d === 'm') { if (!T) { e.burn = null; return; } x = T.VX - e.VX; y = T.VY - e.VY; } else { const vc = Math.sqrt(q.P.mu / q.r), sg = q.vt < 0 ? -1 : 1; x = -q.uy * vc * sg - q.vx; y = q.ux * vc * sg - q.vy; } b.left = Math.hypot(x, y); e.aim = Math.atan2(y, x); if (b.left < 0.05 || (b.most !== undefined && b.left > b.most + 0.5)) { if (b.d === 'm') this.near_by(e, b.of); e.burn = null; e.t0 = this.t; v.thr = 0; return; } if (Math.abs(wrap(e.aim - e.th - (v.face || 0))) < 0.15) b.most = Math.min(b.most ?? Infinity, b.left); }
         else { const [x, y] = this.wayOf(b.d, q.ux, q.uy, q.vx, q.vy); e.aim = Math.atan2(y, x); } this.light(e); if (Math.abs(wrap(e.aim - e.th - (v.face || 0))) > 0.15) v.thr = 0.0001; return;
       }
       if (e.phase === 'up') { const d = this.steer(e, q); if (d) { e.aim = Math.atan2(d[1], d[0]); this.light(e); } return; }
       if (auto === 'land') { if (e.phase === 'pad') v.thr = 0; else this.settle(e, q); return; }
-      if (auto === 'dock' && !e.berthed && e.phase !== 'pad') { this.berth(e, q); return; }
+      if ((auto === 'meet' || (auto === 'dock' && !e.berthed)) && e.phase !== 'pad') { this.berth(e, q); return; }
       if (e.phase === 'orbit') { v.thr = 0; const [x, y] = this.wayOf('f', q.ux, q.uy, q.vx, q.vy); e.aim = Math.atan2(y, x); }
     }
     /** What is still to burn, worked out now and then: that takes a while. */
@@ -242,6 +242,8 @@
     }
 
     /* ----- meeting others, and docking ----- */
+    /** After the burns of a planned meeting: the rest of the way is flown too, until it is right beside the other one. */
+    near_by(e, id) { if (!e.veh?.ctrl || e.auto === 'dock' || e.p.pilot === 'dock' || !this.one(id)) return; e.target = id; e.auto = 'meet'; e.met = id; e.made = []; e.todo = null; }
     targetOf(e) { const id = e.target || (e.p.pilot === 'dock' && this.small.find((o) => o !== e && o.c.type === 'rocket')?.id); const T = id ? this.one(id) : null; return T === e ? null : T; }
     /** The free docking ports of a craft, in the world: { p, x, y, nx, ny }. */
     ports(e) { const out = []; for (const p of e.veh?.parts || []) if (p.k === 'dock' && !e.veh.joints.some((j) => j.dock && (j.a === p.id || j.b === p.id))) { const o = Rocketry.portOf(p), [x, y] = this.arm(e, o.x, o.y), [a, b] = this.arm(e, o.x + o.nx, o.y + o.ny); out.push({ p, x: e.X + x, y: e.Y + y, nx: a - x, ny: b - y }); } return out; }
@@ -262,13 +264,14 @@
     berth(e, q) {
       const T = this.targetOf(e), v = e.veh; v.thr = 0; if (!T || T.main !== e.main) return; const dx = T.X - e.X, dy = T.Y - e.Y, d = Math.hypot(dx, dy), ux = e.VX - T.VX, uy = e.VY - T.VY;
       if (e.met !== T.id && d > 6000) { const p = this.meeting(e, T); e.met = T.id; if (p) { e.made = readPlan(p); e.todo = null; this.waiting(e); e.next = 0; e.t0 = this.t; } } if (this.waiting(e) && d > 4000) { e.aim = Math.atan2(q.vy, q.vx); return; } e.todo = null; e.made = [];
-      const A = this.ports(e)[0], B = this.ports(T).sort((a, b) => Math.hypot(a.x - e.X, a.y - e.Y) - Math.hypot(b.x - e.X, b.y - e.Y))[0], [F] = this.jets(e), am = F / v.M; let gx = T.X, gy = T.Y, off = T.veh ? T.veh.R + v.R + 12 : 30, slow = 0, free = 0;
+      const meet = e.auto === 'meet', A = meet ? null : this.ports(e)[0], B = this.ports(T).sort((a, b) => Math.hypot(a.x - e.X, a.y - e.Y) - Math.hypot(b.x - e.X, b.y - e.Y))[0], [F] = this.jets(e), am = F / v.M; let gx = T.X, gy = T.Y, off = T.veh ? T.veh.R + v.R + (meet ? 30 : 12) : 30, slow = 0, free = 0;
       if (A && B) {
         const side = (e.X - B.x) * B.nx + (e.Y - B.y) * B.ny, lx = e.X - B.x - side * B.nx, ly = e.Y - B.y - side * B.ny, wide = Math.hypot(lx, ly), arm = Math.hypot(A.x - e.X, A.y - e.Y), th = Math.atan2(-B.ny, -B.nx) - (Math.atan2(A.ny, A.nx) - e.th); e.aim = d < 400 + off ? th + (v.face || 0) : null; const turned = e.aim !== null && Math.abs(wrap(th - e.th)) < 0.06;
         if (side < arm + 2 && wide > 2.5 && d < off * 3) { const s = Math.sign(lx * -B.ny + ly * B.nx) || 1; gx = B.x - B.ny * s * (off + 4) + B.nx * (arm + 14); gy = B.y + B.nx * s * (off + 4) + B.ny * (arm + 14); if (side > arm - 4 && wide < off * 3) { gx = B.x + B.nx * (arm + 14); gy = B.y + B.ny * (arm + 14); } } else { const near = turned && Math.hypot(A.x - B.x - side * 0, 0) >= 0 && wide < 0.5 + 0.1 * Math.max(0, side - arm); const gap = (A.x - B.x) * B.nx + (A.y - B.y) * B.ny, stand = near ? -0.3 : 14; gx = e.X + (B.x + B.nx * stand - A.x); gy = e.Y + (B.y + B.ny * stand - A.y); if (near) slow = Math.max(0.25, Math.min(1.2, gap * 0.08)); } free = 0;
       } else { const l = d || 1; gx = T.X - (dx / l) * off; gy = T.Y - (dy / l) * off; }
       void free; const rx = gx - e.X, ry = gy - e.Y, r = Math.hypot(rx, ry) || 1e-6, a0 = Math.max(am, 0.02), top = slow || Math.min(r > 1500 ? 40 : r > 300 ? 12 : 3, Math.sqrt(1.2 * a0 * r) + 0.05, r / 4 + 0.05), wx = (rx / r) * top - ux, wy = (ry / r) * top - uy, w = Math.hypot(wx, wy);
       if (r > 250 && w > 1.5 && (this.engines(e).fuel > 0 || v.stages.slice(v.next).some((g) => g.some((i) => v.by.get(i)?.k === 'engine')))) { e.aim = Math.atan2(wy, wx); if (Math.abs(wrap(e.aim - e.th - (v.face || 0))) < 0.1) { this.light(e, 1); const f = this.engines(e).Fv / v.M; v.thr = clamp(w / Math.max(0.01, f * 1.2), 0.005, 1); } return; }
+      if (meet && r < 5 && Math.hypot(ux, uy) < 0.05 || meet && !F && d < 900) { e.auto = null; e.made = null; e.todo = null; e.hold = 't'; this.told(e, 'met', { with: T.id }); return; } if (meet && d < 1500) e.aim = Math.atan2(dy, dx);
       if (!F) { if (!e.saidJets) { e.saidJets = true; this.wrong(`${e.c.name || 'Rocket'}: it needs steering jets to dock`, e.c.id ? e : this.els.get(e.from) || e); this.news = true; } return; } const k = Math.min(am, w / 0.8) / (w || 1); e.shove = [wx * k, wy * k];
     }
     /** Do two of its ports meet another's? They become one craft. */
@@ -480,7 +483,7 @@
       if (v.ctrl) {
         const wheels = v.parts.reduce((s, p) => { const T = Rocketry.ITEMS[p.k]; return T.wheel ? s + T.wheel * (p.w / T.w) ** 2 : s; }, 0) * 1e4, acc = clamp((wheels + jt + (e.use?.turn || 0)) / v.I, 0.1, 1.1); let al;
         if (e.turnTo) al = e.turnTo * acc * (Math.sign(e.w) === e.turnTo && Math.abs(e.w) > 0.7 ? 0 : 1);
-        else if (e.hold) { const T_ = this.targetOf(e), H = e.hold, s = q.vt < 0 ? -1 : 1, low = q.h < 0.02 * q.P.R || q.rho > 1e-3, w = H === 'u' ? [q.ux, q.uy] : H === 'l' ? [-q.uy * s, q.ux * s] : H === 't' || H === 'a' ? (T_ ? [(T_.X - e.X) * (H === 'a' ? -1 : 1), (T_.Y - e.Y) * (H === 'a' ? -1 : 1)] : [q.ux, q.uy]) : H === 'm' ? (T_ ? [T_.VX - e.VX, T_.VY - e.VY] : [q.ux, q.uy]) : this.wayOf(H, q.ux, q.uy, ...(low ? [q.gx, q.gy] : [q.vx, q.vy])), a = (H === 'f' || H === 'b') && low && (q.gv < 3 || (H === 'f' && q.gv < 70 && q.vr > 0.985 * q.gv)) ? Math.atan2(q.uy, q.ux) : Math.atan2(w[1], w[0]), off = wrap(a - e.th - (v.face || 0)); if (!e.use?.F && qd < 1 && Math.abs(off) < 0.03 && Math.abs(e.w) < 0.02) { e.th += off; e.w = 0; e.still = true; return; } const rate = Math.sign(off) * Math.min(Math.sqrt(1.1 * acc * Math.abs(off)), 0.7, Math.abs(off) * 1.6); al = (rate - e.w) / 0.3; } else { if (!e.use?.F && qd < 1 && Math.abs(e.w) < 2e-3) { e.w = 0; return; } al = -e.w / 0.3; }
+        else if (e.hold) { const T_ = this.targetOf(e), H = e.hold, s = q.vt < 0 ? -1 : 1, low = q.h < 0.02 * q.P.R || q.rho > 1e-3, w = H === 'u' ? [q.ux, q.uy] : H === 'l' ? [-q.uy * s, q.ux * s] : H === 't' || H === 'a' ? (T_ ? [(T_.X - e.X) * (H === 'a' ? -1 : 1), (T_.Y - e.Y) * (H === 'a' ? -1 : 1)] : [q.ux, q.uy]) : H === 'm' ? (T_ ? [T_.VX - e.VX, T_.VY - e.VY] : [q.ux, q.uy]) : this.wayOf(H, q.ux, q.uy, ...(low ? [q.gx, q.gy] : [q.vx, q.vy])), a = (H === 'f' || H === 'b') && low && (q.gv < 3 || (H === 'f' && q.gv < 70 && q.vr > 0.985 * q.gv)) ? Math.atan2(q.uy, q.ux) : Math.atan2(w[1], w[0]), off = wrap(a - e.th - (v.face || 0)); if (!e.use?.F && qd < 1 && Math.abs(off) < 0.03 && Math.abs(e.w) < 0.02) { e.th += off; e.w = 0; e.still = true; return; } if (h > 0.25) { e.th += clamp(off, -0.4 * h, 0.4 * h); e.w = 0; return; } const rate = Math.sign(off) * Math.min(Math.sqrt(1.1 * acc * Math.abs(off)), 0.7, Math.abs(off) * 1.6); al = (rate - e.w) / 0.3; } else { if (!e.use?.F && qd < 1 && Math.abs(e.w) < 2e-3) { e.w = 0; return; } al = -e.w / 0.3; }
         T = clamp(al * v.I - out, -acc * v.I, acc * v.I); e.jet = jt && Math.abs(al) > 0.03 ? Math.sign(T) : 0;
       }
       e.w += ((T + out) / v.I) * h; e.w *= Math.exp(-h * ((qd * widestOf(v) * v.R ** 2 * 0.25) / v.I / Math.max(20, q.gv) + (e.hung ? 0.8 : 0))); e.w = clamp(e.w, -4, 4); e.th += e.w * h;
@@ -494,7 +497,7 @@
     }
     /** Parts of it are destroyed; what hung on them comes loose. */
     breaks(e, ids, how) {
-      const v = e.veh, L = ids.map((i) => v.by.get(i)).filter(Boolean); if (!L.length) return; const had = v.ctrl, on = e.main; for (const p of L) { const [x, y] = this.arm(e, p.x, p.y); (this.bangs ||= []).push({ on, a: Math.atan2(e.Y + y - on.Y, e.X + x - on.X) - this.turnRate(on) * this.t, r: Math.hypot(e.X + x - on.X, e.Y + y - on.Y), t: this.t, at: performance.now(), d: Math.min(12, Math.max(1, p.b)), X: e.X + x, Y: e.Y + y, VX: e.VX, VY: e.VY, how }); } if (this.bangs?.length > 40) this.bangs.splice(0, 20);
+      const v = e.veh, L = ids.map((i) => v.by.get(i)).filter(Boolean); if (!L.length) return; const had = v.ctrl, on = e.main; for (const p of L) { const [x, y] = this.arm(e, p.x, p.y); (this.bangs ||= []).push({ on, a: Math.atan2(e.Y + y - on.Y, e.X + x - on.X) - this.turnRate(on) * this.t, r: Math.hypot(e.X + x - on.X, e.Y + y - on.Y), t: this.t, at: performance.now(), d: Math.min(12, Math.max(1, p.b)), bx: e.X + x - on.X, by: e.Y + y - on.Y, vx: e.VX - on.VX, vy: e.VY - on.VY, X: e.X + x, Y: e.Y + y, VX: e.VX, VY: e.VY, how }); } if (this.bangs?.length > 40) this.bangs.splice(0, 20);
       if (L.length === v.parts.length) { this.lose(e, how, e.main, e.see?.gv || 0); return; } this.change(e, (u) => { u.parts = u.parts.filter((p) => !L.includes(p)); return { away: Rocketry.part(u), bare: [] }; }, { kick: 1.5, of: { bit: true } }); this.told(e, 'broke', { n: L.length, how }); if (had && !e.veh.ctrl) { this.told(e, how); if (e.c.type === 'rocket') { this.wrong(how === 'burn' ? `${e.c.name}: it burned up in the air` : `${e.c.name}: nobody can control it any more`, e); this.news = true; } e.phase = e.phase === 'pad' ? 'pad' : 'fly'; e.burn = null; e.todo = []; }
     }
     /** On the ground: its lowest points push back and rub, hard knocks break what hits; once it is still, it stands. */
@@ -621,7 +624,7 @@
     /** The paths ahead, worked out a little at a time. */
     look(ms) {
       if (!this.settings.paths || !this.small.length) return null;
-      let A = this.ahead;
+      let A = this.ahead; if (A?.done && performance.now() - A.at > 350 && this.small.some((e) => e.F > 0 && e.veh && e.p.pilot === 'hand')) { this.before = A; A = null; } else if (A?.done) this.before = null;
       if (!A) {
         const w = new SpaceWorld({ ...this.scene, blind: true, settings: { ...this.settings, trails: false } }); w.copyState(this); w.dust = []; w.errors = []; w.tol = 1e-8;
         for (const e of this.small) { const f = w.one(e.id); if (!f) continue; f.todo = e.todo ? e.todo.map((q) => ({ ...q })) : undefined; f.burn = e.burn && { ...e.burn }; if (f.veh && e.p.pilot === 'hand') { f.veh.thr = 0; f.turnTo = 0; for (const p of f.veh.parts) p.on = false; } }
@@ -633,7 +636,7 @@
           if (pl.length) q = Math.max(q * 1.6 + wait, wait * 1.3); T = Math.max(T, q);
         }
         if (this.out && this.seenBy?.[1]) { const o = this.orbit(this.seenBy[1]); if (o?.T < T) T = o.T; }                    // (from outside, one time around says it all)
-        A = this.ahead = { w, end: this.t + T, paths: new Map(), pts: 0, marks: [] };
+        A = this.ahead = { w, end: this.t + T, paths: new Map(), pts: 0, marks: [], at: performance.now() };
         for (const e of w.small) A.paths.set(e.id, [w.toBoard(e.X, e.Y)]);
         const seen = new Map(w.small.map((e) => [e.id, e.next || 0]));
         w.onStep = () => {
@@ -681,7 +684,7 @@
         ctx.fill(); ctx.globalAlpha = 1;
       }
       // the way ahead of the spacecraft
-      const A = this.look(this.thumb ? 150 : 5);
+      let A = this.look(this.thumb ? 150 : 5); if (A && !A.done && this.before) { A = this.before; if (look.live) look.editor.dirty = true; }
       if (A) {
         for (const e of this.small) { const L = A.paths.get(e.id); if (L?.length > 1) line(L, colorOf(e, g), this.thumb ? 1.6 : 1.2, this.thumb ? 0.9 : 0.6, this.thumb ? null : [5, 4]); }
         for (const [x, y, id, bad] of A.marks) { const e = this.els.get(id), r = 3.5 * px; if (bad) { line([[x - r, y - r], [x + r, y + r]], '#ff3b30', 2, 1); line([[x - r, y + r], [x + r, y - r]], '#ff3b30', 2, 1); } else { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = g.bg; ctx.fill(); ctx.strokeStyle = colorOf(e, g); ctx.lineWidth = 1.5 * px; ctx.stroke(); } }
@@ -772,11 +775,15 @@
     return [{ x, y, kind: 'aim', move(o, wx, wy, free, a) { const e = a.world?.els.get(o.id), d = Math.hypot(wx - o.x, wy - o.y), v = (d / 3.5) * (e?.vc || 1e4) / 1000, w = Math.atan2(-(wy - o.y), wx - o.x) / RAD; o.props.v = free ? v : +v.toPrecision(3); o.props.way = Math.round(free ? w * 10 : w) / (free ? 10 : 1); } }];
   }
   const disc = (g, x, y, r, col, line) => { const c = g.ctx; c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fillStyle = col; c.fill(); if (line) { c.strokeStyle = line; c.lineWidth = Math.min(g.lw, r * 0.25); c.stroke(); } };
+  /** The air as it is seen: thinner and thinner, up to one height where it ends, at every zoom and on the map alike. */
+  const airTop = (b) => (b.rho ? 12 * b.H : 0), AIRS = { earth: '#6fb6f2', mars: '#d8a47c', venus: '#e7c987', titan: '#d9a441' };
+  const airK = (b, h) => { if (!b.rho || h >= airTop(b)) return 0; const f = h / airTop(b); return clamp((b.rho / 1.225) ** 0.1 * Math.exp((-0.3 * Math.max(0, h)) / b.H) * Math.min(1, (1 - f) * 3.5), 0, 1); };
+  const airAt = (b, which, h) => { const k = airK(b, h); return mixA(mix(AIRS[which] || '#8fc0ea', '#ffffff', 0.3 * k * k), k); };
   function drawBody(g, c, P, el) {
     const [x, y] = P[0], ctx = g.ctx; if (el?.gone) return;
     const b = el?.R ? el : bodyOf(c), d = TYPES[c.type], r = shownR(c, el, g, d.least), col = b.color, own = c.props.which;
     ctx.save();
-    if (b.rho && r * 1 === realR(c, el)) { const h = (b.H * 9) / (el?.world.unit || unitNow()), q = ctx.createRadialGradient(x, y, r, x, y, r + h); q.addColorStop(0, mixA(col, 0.45)); q.addColorStop(1, mixA(col, 0)); ctx.beginPath(); ctx.arc(x, y, r + h, 0, 7); ctx.fillStyle = q; ctx.fill(); }
+    if (b.rho && !g.bare && r * 1 === realR(c, el)) { const u = el?.world.unit || unitNow(), h = airTop(b) / u, q = ctx.createRadialGradient(x, y, r, x, y, r + h); for (let i = 0; i <= 12; i++) q.addColorStop(i / 12, airAt(b, own, (i / 12) * airTop(b))); ctx.beginPath(); ctx.arc(x, y, r + h, 0, 7); ctx.fillStyle = q; ctx.fill(); }
     if (own === 'saturn' && !el?.world.dust.some((D) => D.on === el)) { ctx.beginPath(); ctx.arc(x, y, r * 1.95, 0, 2 * Math.PI); ctx.moveTo(x + r * 1.35, y); ctx.arc(x, y, r * 1.35, 0, 2 * Math.PI, true); ctx.fillStyle = mixA(col, 0.5); ctx.fill('evenodd'); }
     disc(g, x, y, r, col);
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip();
@@ -947,5 +954,5 @@
     },
     stickers: (item) => [{ key: 'bSpace', items: [item('earthmoon', 'Earth and Moon', () => MADE.earthmoon()), item('inner', 'Inner planets', () => MADE.inner()), item('station', 'Earth with a station', () => MADE.station())] }],
   });
-  Object.assign(KINDS.space, { bodyName, readPlan, writePlan, lagrange, bodyOf, AU, UNITS });
+  Object.assign(KINDS.space, { bodyName, readPlan, writePlan, lagrange, bodyOf, AU, UNITS, airTop, airK, airAt, AIRS });
 }
